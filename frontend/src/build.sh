@@ -1,0 +1,10 @@
+#!/bin/bash
+# Assemble le fichier unique : tête HTML + modules JS + démarrage
+cd "$(dirname "$0")"
+node -e "const f=require('fs');f.writeFileSync('/tmp/legal.js','const LEGAL='+JSON.stringify({cgu:f.readFileSync('../../docs/CGU.md','utf8'),conf:f.readFileSync('../../docs/CONFIDENTIALITE.md','utf8')})+';\n')"
+cat /tmp/legal.js 10_utils.js 20_sim.js 30_supa.js 40_core.js 50_public.js 60_ecole.js 65_apps.js 66_roles.js 67_controle.js 68_scolaire.js 69_scolaire2.js 695_extras.js 696_pro.js 697_lot8a.js 698_lot8b.js 6985_charts.js 6986_legal.js 6987_petite_enfance.js 699_lot9.js 70_admin.js > /tmp/saas_all.js
+echo 'boot();' >> /tmp/saas_all.js
+node --check /tmp/saas_all.js || exit 1
+OUT=../gestion_scolaire_saas.html
+cat 00_head.html /tmp/saas_all.js > $OUT; echo '</script></body></html>' >> $OUT
+echo BUILD_OK $(wc -c < $OUT)

@@ -1,0 +1,24 @@
+{
+  "name": "GestSchool Pro",
+  "short_name": "GestSchool Pro",
+  "description": "Scolarité, pédagogie, finances, personnel et contrôle interne pour les établissements scolaires.",
+  "lang": "fr",
+  "dir": "ltr",
+  "start_url": "./#/app",
+  "scope": "./",
+  "id": "./",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#0a0a0b",
+  "theme_color": "#0a0a0b",
+  "categories": ["education", "business", "productivity"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Applications", "url": "./#/app", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
+  ]
+}
