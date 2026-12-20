@@ -1,0 +1,50 @@
+project_id = "gestschool-pro"
+
+[api]
+enabled = true
+
+[functions.admin-create-school]
+verify_jwt = false   # chaque fonction contrôle elle-même le JWT / la signature / le secret
+
+[functions.admin-test-webhook]
+verify_jwt = false   # chaque fonction contrôle elle-même le JWT / la signature / le secret
+
+[functions.auth-otp]
+verify_jwt = false   # chaque fonction contrôle elle-même le JWT / la signature / le secret
+
+[functions.broadcast-email]
+verify_jwt = false   # chaque fonction contrôle elle-même le JWT / la signature / le secret
+
+[functions.create-fedapay-checkout]
+verify_jwt = false   # chaque fonction contrôle elle-même le JWT / la signature / le secret
+
+[functions.daily-cron-checks]
+verify_jwt = false   # chaque fonction contrôle elle-même le JWT / la signature / le secret
+
+[functions.fedapay-webhook]
+verify_jwt = false   # chaque fonction contrôle elle-même le JWT / la signature / le secret
+
+[functions.invite-staff]
+verify_jwt = false   # chaque fonction contrôle elle-même le JWT / la signature / le secret
+
+[functions.notify-event]
+verify_jwt = false   # chaque fonction contrôle elle-même le JWT / la signature / le secret
+
+[functions.register-school]
+verify_jwt = false   # chaque fonction contrôle elle-même le JWT / la signature / le secret
+
+[functions.send-email]
+verify_jwt = false   # chaque fonction contrôle elle-même le JWT / la signature / le secret
+
+
+[functions.notify-family]
+verify_jwt = false   # chaque fonction contrôle elle-même le JWT / la signature / le secret
+
+[functions.school-fedapay-config]
+verify_jwt = false   # contrôle propre : JWT directeur / public avec anti-abus / relecture FedaPay
+
+[functions.portal-pay]
+verify_jwt = false   # contrôle propre : JWT directeur / public avec anti-abus / relecture FedaPay
+
+[functions.portal-pay-webhook]
+verify_jwt = false   # contrôle propre : JWT directeur / public avec anti-abus / relecture FedaPay
