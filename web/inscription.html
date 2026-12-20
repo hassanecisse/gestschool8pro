@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Inscription d'une école — GestSchool Pro</title>
+<!--
+  Formulaire public d'inscription (autonome, sans dépendance).
+  1. Renseignez SUPABASE_URL et SUPABASE_ANON_KEY ci-dessous (la clé « anon » est publique par conception :
+     la sécurité repose sur la RLS et les fonctions serveur, jamais sur ce fichier).
+  2. Hébergez ce fichier sur votre domaine et ajoutez-le à ALLOWED_ORIGINS (voir README).
+  Tout est validé une seconde fois côté serveur (Edge Function register-school + SQL).
+-->
+<style>
+:root{--bg:#f4f6fb;--card:#fff;--ink:#14213d;--mut:#667085;--line:#e3e7ef;--pri:#1f4fd8;--pri2:#14213d;--ok:#0f9d6b;--bad:#d64545;--warn:#d98a0b;--r:14px}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1424;--card:#161e33;--ink:#eef1f8;--mut:#9aa6c0;--line:#263150}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+.wrap{max-width:860px;margin:0 auto;padding:20px 16px 60px}
+header{background:linear-gradient(135deg,#1f4fd8,#14213d);color:#fff;border-radius:var(--r);padding:26px 24px;margin-bottom:18px}
+header h1{margin:0 0 6px;font-size:24px}header p{margin:0;opacity:.9}
+.banner{padding:10px 14px;border-radius:10px;margin-bottom:14px;font-weight:600}
+.banner.info{background:#dbeafe;color:#1e40af}.banner.warning{background:#fef3c7;color:#92400e}.banner.danger{background:#fee2e2;color:#991b1b}.banner.success{background:#dcfce7;color:#166534}
+fieldset{border:1px solid var(--line);background:var(--card);border-radius:var(--r);padding:18px 18px 8px;margin:0 0 16px}
+legend{font-weight:700;padding:0 8px;font-size:16px}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:0 16px}@media(max-width:640px){.grid{grid-template-columns:1fr}}
+.f{margin-bottom:14px}.f.full{grid-column:1/-1}
+label{display:block;font-weight:600;font-size:13px;margin-bottom:5px}label .req{color:var(--bad)}
+input,select{width:100%;padding:11px 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:inherit}
+input:focus,select:focus{outline:none;border-color:var(--pri);box-shadow:0 0 0 3px rgba(31,79,216,.15)}
+.err{color:var(--bad);font-size:12.5px;margin-top:4px;min-height:0}.f.bad input,.f.bad select{border-color:var(--bad)}
+.hint{color:var(--mut);font-size:12.5px;margin-top:4px}
+.tel{display:flex;gap:8px}.tel .ind{flex:0 0 84px;text-align:center;background:var(--bg)}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-bottom:14px}
+.cc{position:relative;border:2px solid var(--line);border-radius:12px;padding:14px;cursor:pointer;background:var(--card)}
+.cc input{position:absolute;opacity:0}.cc b{display:block;font-size:15px}.cc small{color:var(--mut)}
+.cc.on{border-color:var(--pri);background:rgba(31,79,216,.06)}.cc.off{opacity:.55;cursor:not-allowed;background:var(--bg)}
+.tag{display:inline-block;font-size:11px;font-weight:700;background:#e5e7eb;color:#4b5563;border-radius:20px;padding:2px 9px;margin-top:6px}
+.seg{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px}.seg .cc{flex:1 1 200px}
+.price{font-size:12.5px;color:var(--mut);margin-top:6px}
+.recap{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px 18px;margin-bottom:16px}
+.recap .row{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px dashed var(--line)}
+.recap .tot{font-size:20px;font-weight:800;border:0;padding-top:10px}.recap .ok{color:var(--ok)}
+.promo{display:flex;gap:8px}.promo button{flex:0 0 auto}
+button{font:inherit;font-weight:700;border:0;border-radius:10px;padding:11px 18px;cursor:pointer;background:var(--pri);color:#fff}
+button.sec{background:transparent;color:var(--pri);border:1.5px solid var(--pri)}button:disabled{opacity:.6;cursor:wait}
+.big{width:100%;padding:15px;font-size:16px}
+.meter{height:6px;border-radius:4px;background:var(--line);overflow:hidden;margin-top:6px}.meter i{display:block;height:100%;width:0;transition:.25s}
+.chk{display:flex;gap:10px;align-items:flex-start;margin:10px 0 16px;font-size:14px}.chk input{width:auto;margin-top:3px}
+.hp{position:absolute;left:-9999px;height:0;overflow:hidden}
+#top-err{display:none}#done{display:none;text-align:center;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:34px 20px}
+#done h2{margin-top:0}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Inscrivez votre école</h1>
+    <p>Fondamental, Lycée ou complexe scolaire — essai gratuit, sans engagement. <span id="essaiInfo"></span></p>
+  </header>
+  <div id="banners"></div>
+
+  <form id="form" novalidate autocomplete="on">
+    <div class="banner danger" id="top-err" role="alert"></div>
+
+    <fieldset>
+      <legend>1. Votre établissement</legend>
+      <div class="grid">
+        <div class="f full" data-f="nom_ecole"><label for="nom_ecole">Nom de l'école <span class="req">*</span></label>
+          <input id="nom_ecole" name="organization" autocomplete="organization" maxlength="150" placeholder="Ex. Complexe Scolaire Les Baobabs"><div class="err"></div></div>
+        <div class="f" data-f="pays"><label for="pays">Pays <span class="req">*</span></label><select id="pays"></select><div class="err"></div></div>
+        <div class="f" data-f="ville"><label for="ville">Ville</label><input id="ville" autocomplete="address-level2" maxlength="80"><div class="err"></div></div>
+        <div class="f full" data-f="adresse"><label for="adresse">Adresse</label><input id="adresse" autocomplete="street-address" maxlength="200" placeholder="Quartier, rue…"><div class="err"></div></div>
+        <div class="f" data-f="telephone"><label for="tel">Téléphone de l'école <span class="req">*</span></label>
+          <div class="tel"><input id="ind" class="ind" readonly tabindex="-1" aria-label="Indicatif"><input id="tel" type="tel" inputmode="tel" autocomplete="tel-national" maxlength="15" placeholder="70 00 00 00"></div>
+          <div class="err"></div></div>
+        <div class="f" data-f="email_contact"><label for="email_contact">E-mail de l'école <span class="req">*</span></label>
+          <input id="email_contact" type="email" autocomplete="email" maxlength="150" placeholder="contact@ecole.ml"><div class="err"></div></div>
+        <div class="f" data-f="devise"><label for="devise">Devise d'affichage</label><select id="devise"></select>
+          <div class="hint">Facturation en <b id="devFact">FCFA</b> ; les autres devises sont indicatives.</div><div class="err"></div></div>
+        <div class="f" data-f="langue"><label for="langue">Langue</label><select id="langue"><option value="fr">Français</option><option value="en">English</option></select></div>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>2. Compte du directeur</legend>
+      <div class="grid">
+        <div class="f full" data-f="nom_complet"><label for="nom_complet">Nom complet <span class="req">*</span></label><input id="nom_complet" autocomplete="name" maxlength="120"><div class="err"></div></div>
+        <div class="f full" data-f="email"><label for="email">E-mail de connexion <span class="req">*</span></label><input id="email" type="email" autocomplete="username" maxlength="150">
+          <div class="hint">Un e-mail de confirmation vous sera envoyé.</div><div class="err"></div></div>
+        <div class="f" data-f="mot_de_passe"><label for="mdp">Mot de passe <span class="req">*</span></label><input id="mdp" type="password" autocomplete="new-password" maxlength="72">
+          <div class="meter"><i id="meter"></i></div><div class="hint">10 caractères min., majuscules, minuscules et chiffres.</div><div class="err"></div></div>
+        <div class="f" data-f="mdp2"><label for="mdp2">Confirmer le mot de passe <span class="req">*</span></label><input id="mdp2" type="password" autocomplete="new-password" maxlength="72"><div class="err"></div></div>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>3. Cycles et abonnement</legend>
+      <div class="f" data-f="cycles"><label>Cycles à activer <span class="req">*</span></label>
+        <div class="cards" id="cycles"></div><div class="err"></div></div>
+      <div class="f" data-f="mode"><label>Démarrage</label><div class="seg" id="modes"></div><div class="err"></div></div>
+      <div class="grid">
+        <div class="f" data-f="periode"><label for="periode">Durée d'abonnement</label><select id="periode">
+          <option value="MENSUEL">Mensuel</option><option value="TRIMESTRIEL">Trimestriel</option><option value="ANNUEL" selected>Annuel</option></select>
+          <div class="hint" id="periodeHint">Appliquée après l'essai, ou immédiatement si vous payez maintenant.</div></div>
+        <div class="f" data-f="code_promo"><label for="promo">Code promo</label>
+          <div class="promo"><input id="promo" maxlength="30" style="text-transform:uppercase" autocomplete="off"><button type="button" class="sec" id="btnPromo">Appliquer</button></div>
+          <div class="err" id="promoMsg"></div></div>
+      </div>
+    </fieldset>
+
+    <div class="recap" id="recap" aria-live="polite"></div>
+
+    <div class="hp" aria-hidden="true"><label>Site web <input id="site_web" tabindex="-1" autocomplete="off"></label></div>
+    <label class="chk" data-f="cgu"><input type="checkbox" id="cgu"><span>J'accepte les <a href="/cgu" target="_blank" rel="noopener">conditions d'utilisation</a> et la <a href="/confidentialite" target="_blank" rel="noopener">politique de confidentialité</a>.</span></label>
+    <button class="big" id="submit" type="submit">Créer mon école</button>
+  </form>
+
+  <div id="done" role="status"></div>
+</div>
+
+<script>
+"use strict";
+/* ========== CONFIGURATION ========== */
+const SUPABASE_URL = "https://VOTRE-PROJET.supabase.co";
+const SUPABASE_ANON_KEY = "VOTRE_CLE_ANON_PUBLIQUE";
+
+/* ========== OUTILS ========== */
+const $ = (s, r = document) => r.querySelector(s);
+const el = (t, a = {}, ...kids) => { const e = document.createElement(t); for (const [k, v] of Object.entries(a)) { if (k === "class") e.className = v; else if (k === "text") e.textContent = v; else e.setAttribute(k, v); } kids.forEach(k => e.append(k)); return e; };
+const LIB = { FONDAMENTAL: ["Fondamental", "1re à 9e année · DEF"], LYCEE: ["Lycée", "10e, 11e, Terminale · séries · Baccalauréat"], PRO: ["Enseignement professionnel", "Filières techniques"], UNIV: ["Université", "Licence · Master · Doctorat"] };
+const fmt = (n, dec = 0) => new Intl.NumberFormat("fr-FR", { minimumFractionDigits: dec, maximumFractionDigits: dec }).format(n);
+const rpc = async (nom, corps = {}) => {
+  const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${nom}`, { method: "POST", headers: { apikey: SUPABASE_ANON_KEY, Authorization: "Bearer " + SUPABASE_ANON_KEY, "Content-Type": "application/json" }, body: JSON.stringify(corps) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(j.message || "Erreur"); e.code = (String(j.message || "").match(/^([A-Z_]+)/) || [])[1]; throw e; }
+  return j;
+};
+const MSG = {
+  NOM_ECOLE_INVALIDE: "Indiquez le nom de l'école.", NOM_DIRECTEUR_INVALIDE: "Indiquez votre nom complet.", EMAIL_INVALIDE: "Adresse e-mail invalide.",
+  TELEPHONE_INVALIDE: "Numéro de téléphone invalide.", PAYS_INVALIDE: "Pays invalide.", DEVISE_INVALIDE: "Devise invalide.", AUCUN_CYCLE: "Choisissez au moins un cycle.",
+  CYCLE_NON_COMMANDABLE: "Ce cycle n'est pas encore disponible.", MOT_DE_PASSE_FAIBLE: "Mot de passe trop faible.", EMAIL_DEJA_UTILISE: "Un compte existe déjà avec cet e-mail.",
+  CGU_REQUISES: "Vous devez accepter les conditions.", TROP_DE_REQUETES: "Trop de tentatives. Réessayez plus tard.", INSCRIPTIONS_FERMEES: "Les inscriptions sont temporairement fermées.",
+  PROMO_INVALIDE: "Code promo inconnu, expiré ou épuisé.", PROMO_NON_APPLICABLE: "Ce code ne s'applique pas à votre sélection.", MONTANT_TROP_FAIBLE: "Montant trop faible pour un paiement en ligne.",
+  ANTI_BOT: "Vérification anti-robot échouée."
+};
+const CHAMP = { NOM_ECOLE_INVALIDE: "nom_ecole", NOM_DIRECTEUR_INVALIDE: "nom_complet", EMAIL_INVALIDE: "email", TELEPHONE_INVALIDE: "telephone", PAYS_INVALIDE: "pays", DEVISE_INVALIDE: "devise", AUCUN_CYCLE: "cycles", MOT_DE_PASSE_FAIBLE: "mot_de_passe", EMAIL_DEJA_UTILISE: "email", CGU_REQUISES: "cgu", PROMO_INVALIDE: "code_promo", PROMO_NON_APPLICABLE: "code_promo" };
+
+let CFG = null, PROMO_OK = null, ESSAI = true;
+
+/* ========== CHAMPS & ERREURS ========== */
+function setErr(champ, texte) {
+  const f = document.querySelector(`[data-f="${champ}"]`); if (!f) return false;
+  f.classList.toggle("bad", !!texte); const e = f.querySelector(".err"); if (e) e.textContent = texte || ""; return !!texte;
+}
+const clearErrs = () => { document.querySelectorAll("[data-f]").forEach(f => { f.classList.remove("bad"); const e = f.querySelector(".err"); if (e && e.id !== "promoMsg") e.textContent = ""; }); $("#top-err").style.display = "none"; };
+
+/* ========== CHARGEMENT DE LA CONFIGURATION PUBLIQUE ========== */
+async function init() {
+  try { CFG = await rpc("get_public_config"); } catch (e) { return showFatal("Impossible de charger la configuration. Vérifiez votre connexion."); }
+  if (CFG.mode_maintenance) return showFatal(CFG.maintenance_message);
+  if (!CFG.inscription_ouverte) return showFatal("Les inscriptions sont temporairement fermées.");
+  if (CFG.banniere) $("#banners").append(el("div", { class: "banner " + CFG.banniere.type, text: CFG.banniere.texte }));
+  ESSAI = CFG.essai_actif;
+  $("#essaiInfo").textContent = ESSAI ? `${CFG.essai_duree_jours} jours offerts.` : "";
+  $("#devFact").textContent = CFG.devise_facturation === "XOF" ? "FCFA (XOF)" : CFG.devise_facturation;
+
+  const sp = $("#pays"); CFG.pays.forEach(p => sp.append(el("option", { value: p.code, text: p.nom })));
+  sp.value = CFG.pays.some(p => p.code === "ML") ? "ML" : CFG.pays[0].code;
+  const sd = $("#devise"); CFG.devises.forEach(d => sd.append(el("option", { value: d.code, text: `${d.code} — ${d.nom}` })));
+  onPays();
+  buildCycles(); buildModes(); renderRecap();
+}
+function showFatal(msg) { $("#form").style.display = "none"; const d = $("#done"); d.style.display = "block"; d.replaceChildren(el("h2", { text: "Inscription indisponible" }), el("p", { text: msg })); }
+
+function onPays() {
+  const p = CFG.pays.find(x => x.code === $("#pays").value); if (!p) return;
+  $("#ind").value = p.indicatif; $("#devise").value = p.devise;
+  renderRecap();
+}
+$("#pays").addEventListener("change", onPays);
+$("#devise").addEventListener("change", renderRecap);
+
+/* ========== CYCLES / MODE / PRIX ========== */
+function tarifCycle(code) { return CFG.tarifs.find(t => t.cycles.length === 1 && t.cycles[0] === code); }
+function buildCycles() {
+  const box = $("#cycles"); box.replaceChildren();
+  ["FONDAMENTAL", "LYCEE", "PRO", "UNIV"].forEach(c => {
+    const t = tarifCycle(c), dispo = !!(t && t.commandable);
+    const inp = el("input", { type: "checkbox", value: c, name: "cycle" }); if (!dispo) inp.disabled = true;
+    const lab = el("label", { class: "cc" + (dispo ? "" : " off") }, inp, el("b", { text: LIB[c][0] }), el("small", { text: LIB[c][1] }));
+    if (!dispo) lab.append(el("br"), el("span", { class: "tag", text: "Bientôt disponible" }));
+    else { const per = $("#periode").value; const prix = t["prix_" + { MENSUEL: "mensuel", TRIMESTRIEL: "trimestriel", ANNUEL: "annuel" }[per]]; lab.append(el("div", { class: "price", text: `à partir de ${fmt(prix)} FCFA / ${per === "ANNUEL" ? "an" : per === "MENSUEL" ? "mois" : "trimestre"}` })); }
+    inp.addEventListener("change", () => { lab.classList.toggle("on", inp.checked); restoreChecks.sel = cyclesChoisis(); PROMO_OK = null; renderRecap(); });
+    box.append(lab);
+  });
+}
+function buildModes() {
+  const box = $("#modes"); box.replaceChildren();
+  const opts = [];
+  if (ESSAI) opts.push(["ESSAI", `Essai gratuit ${CFG.essai_duree_jours} jours`, "Aucun paiement maintenant"]);
+  opts.push(["PAYANT", "Payer maintenant", "Paiement sécurisé FedaPay (Mobile Money, carte)"]);
+  opts.forEach(([v, t, s], i) => {
+    const inp = el("input", { type: "radio", name: "mode", value: v }); if (i === 0) inp.checked = true;
+    const lab = el("label", { class: "cc" + (i === 0 ? " on" : "") }, inp, el("b", { text: t }), el("small", { text: s }));
+    inp.addEventListener("change", () => { box.querySelectorAll(".cc").forEach(x => x.classList.remove("on")); lab.classList.add("on"); renderRecap(); });
+    box.append(lab);
+  });
+}
+$("#periode").addEventListener("change", () => { PROMO_OK = null; $("#promoMsg").textContent = ""; buildCycles(); restoreChecks(); renderRecap(); });
+function restoreChecks() { /* buildCycles réinitialise les cases : on mémorise la sélection */ (restoreChecks.sel || []).forEach(c => { const i = document.querySelector(`#cycles input[value="${c}"]`); if (i) { i.checked = true; i.closest(".cc").classList.add("on"); } }); }
+const cyclesChoisis = () => [...document.querySelectorAll("#cycles input:checked")].map(i => i.value);
+const modeChoisi = () => (document.querySelector('input[name="mode"]:checked') || {}).value || "ESSAI";
+
+async function calcul() {
+  const c = cyclesChoisis(); restoreChecks.sel = c; if (!c.length) return null;
+  try { return await rpc("previsualiser_commande", { p_cycles: c, p_periode: $("#periode").value, p_promo: PROMO_OK }); } catch (e) { return { erreur: e }; }
+}
+let tmr; function renderRecap() { clearTimeout(tmr); tmr = setTimeout(async () => {
+  const box = $("#recap"); const c = cyclesChoisis();
+  if (!c.length) { box.replaceChildren(el("div", { class: "hint", text: "Sélectionnez un cycle pour voir le prix." })); return; }
+  const r = await calcul(); if (!r) return;
+  if (r.erreur) { box.replaceChildren(el("div", { class: "hint", text: MSG[r.erreur.code] || "Prix indisponible pour cette sélection." })); return; }
+  const dev = CFG.devises.find(d => d.code === $("#devise").value);
+  box.replaceChildren(el("b", { text: "Récapitulatif" }));
+  r.lignes.forEach(l => box.append(el("div", { class: "row" }, el("span", { text: l.libelle }), el("span", { text: fmt(l.prix) + " FCFA" }))));
+  if (r.remise > 0) box.append(el("div", { class: "row ok" }, el("span", { text: "Remise " + r.promo_code }), el("span", { text: "− " + fmt(r.remise) + " FCFA" })));
+  const essai = modeChoisi() === "ESSAI" && ESSAI;
+  box.append(el("div", { class: "row tot" }, el("span", { text: essai ? "À payer après l'essai" : "À payer maintenant" }), el("span", { text: fmt(r.montant) + " FCFA" })));
+  if (dev && dev.code !== "XOF" && dev.code !== "XAF") box.append(el("div", { class: "hint", text: `≈ ${fmt(r.montant * dev.taux_pour_1_xof, dev.decimales)} ${dev.symbole} (indicatif, facturé en FCFA)` }));
+  $("#submit").textContent = essai ? `Démarrer l'essai gratuit de ${CFG.essai_duree_jours} jours` : `Créer mon école et payer ${fmt(r.montant)} FCFA`;
+}, 150); }
+
+$("#btnPromo").addEventListener("click", async () => {
+  const code = $("#promo").value.trim().toUpperCase(); const m = $("#promoMsg"); m.style.color = "";
+  if (!code) { PROMO_OK = null; m.textContent = ""; return renderRecap(); }
+  if (!cyclesChoisis().length) { m.textContent = "Choisissez d'abord un cycle."; return; }
+  try { await rpc("previsualiser_commande", { p_cycles: cyclesChoisis(), p_periode: $("#periode").value, p_promo: code }); PROMO_OK = code; m.style.color = "var(--ok)"; m.textContent = "Code appliqué ✓"; }
+  catch (e) { PROMO_OK = null; m.textContent = MSG[e.code] || "Code invalide."; }
+  renderRecap();
+});
+
+/* Efface l'erreur d'un champ dès qu'on le modifie */
+document.addEventListener("input", e => { const f = e.target.closest && e.target.closest("[data-f]"); if (f && f.classList.contains("bad")) setErr(f.dataset.f, ""); });
+
+/* ========== FORCE DU MOT DE PASSE ========== */
+$("#mdp").addEventListener("input", e => {
+  const v = e.target.value; let s = 0; if (v.length >= 10) s++; if (/[a-z]/.test(v) && /[A-Z]/.test(v)) s++; if (/\d/.test(v)) s++; if (/[^A-Za-z0-9]/.test(v) || v.length >= 14) s++;
+  const m = $("#meter"); m.style.width = (s * 25) + "%"; m.style.background = ["#d64545", "#d64545", "#d98a0b", "#0f9d6b", "#0f9d6b"][s];
+});
+
+/* ========== VALIDATION & ENVOI ========== */
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+function valider() {
+  clearErrs(); let bad = false;
+  const t = (c, cond, msg) => { if (cond) bad = setErr(c, msg) || bad; };
+  t("nom_ecole", $("#nom_ecole").value.trim().length < 2, "Nom de l'école requis.");
+  t("telephone", ($("#tel").value.replace(/\D/g, "")).length < 6, "Numéro de téléphone requis.");
+  t("email_contact", !EMAIL_RE.test($("#email_contact").value.trim()), "Adresse e-mail invalide.");
+  t("nom_complet", $("#nom_complet").value.trim().length < 2, "Nom complet requis.");
+  t("email", !EMAIL_RE.test($("#email").value.trim()), "Adresse e-mail invalide.");
+  const p = $("#mdp").value;
+  t("mot_de_passe", p.length < 10 || !/[a-z]/.test(p) || !/[A-Z]/.test(p) || !/\d/.test(p), "10 caractères min., avec majuscules, minuscules et chiffres.");
+  t("mdp2", p !== $("#mdp2").value, "Les mots de passe ne correspondent pas.");
+  t("cycles", cyclesChoisis().length === 0, "Choisissez au moins un cycle.");
+  if (!$("#cgu").checked) { bad = true; $("#top-err").textContent = "Veuillez accepter les conditions d'utilisation."; $("#top-err").style.display = "block"; }
+  if (bad) { const f = document.querySelector("[data-f].bad"); if (f) f.scrollIntoView({ behavior: "smooth", block: "center" }); }
+  return !bad;
+}
+
+$("#form").addEventListener("submit", async ev => {
+  ev.preventDefault(); if (!valider()) return;
+  const ind = $("#ind").value; const local = $("#tel").value.replace(/\D/g, "").replace(/^0+/, "");
+  const corps = {
+    nom_ecole: $("#nom_ecole").value.trim(), pays: $("#pays").value, ville: $("#ville").value.trim(), adresse: $("#adresse").value.trim(),
+    telephone: ind + local, email_contact: $("#email_contact").value.trim(), devise: $("#devise").value, langue: $("#langue").value,
+    fuseau: (CFG.pays.find(p => p.code === $("#pays").value) || {}).fuseau,
+    nom_complet: $("#nom_complet").value.trim(), email: $("#email").value.trim(), mot_de_passe: $("#mdp").value,
+    cycles: cyclesChoisis(), mode: modeChoisi(), periode: $("#periode").value, code_promo: PROMO_OK, accepte_cgu: true, site_web: $("#site_web").value
+  };
+  const b = $("#submit"), txt = b.textContent; b.disabled = true; b.textContent = "Création en cours…";
+  try {
+    const r = await fetch(`${SUPABASE_URL}/functions/v1/register-school`, { method: "POST", headers: { "Content-Type": "application/json", apikey: SUPABASE_ANON_KEY, Authorization: "Bearer " + SUPABASE_ANON_KEY }, body: JSON.stringify(corps) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      const code = j.error && j.error.code, msg = (code && MSG[code]) || (j.error && j.error.message) || "Une erreur est survenue.";
+      if (!(CHAMP[code] && setErr(CHAMP[code], msg))) { const te = $("#top-err"); te.textContent = msg; te.style.display = "block"; te.scrollIntoView({ behavior: "smooth", block: "center" }); }
+      b.disabled = false; b.textContent = txt; return;
+    }
+    if (j.paiement_url) { location.href = j.paiement_url; return; }      // paiement FedaPay
+    afficherSucces(j);
+  } catch (e) { const te = $("#top-err"); te.textContent = "Connexion impossible. Vérifiez votre réseau et réessayez."; te.style.display = "block"; b.disabled = false; b.textContent = txt; }
+});
+
+function afficherSucces(j) {
+  $("#form").style.display = "none"; const d = $("#done"); d.style.display = "block";
+  const lignes = [el("h2", { text: "Votre école est créée 🎉" }),
+    el("p", { text: "Un e-mail de confirmation vient de vous être envoyé : cliquez sur le lien pour activer votre compte, puis connectez-vous." })];
+  if (j.statut === "essai") lignes.push(el("p", { text: "Votre essai gratuit se termine le " + new Date(j.essai_fin).toLocaleDateString("fr-FR", { day: "2-digit", month: "long", year: "numeric" }) + "." }));
+  if (j.motif_refus_essai) lignes.push(el("p", { class: "banner warning", text: ({ ESSAI_DEJA_UTILISE: "Un essai gratuit a déjà été utilisé avec ce téléphone ou cet e-mail.", ECOLE_DEJA_INSCRITE: "Une école est déjà inscrite avec ce téléphone ou cet e-mail.", ESSAI_DESACTIVE: "L'essai gratuit n'est pas disponible actuellement." })[j.motif_refus_essai] + " Un abonnement est nécessaire pour activer l'accès." }));
+  if (j.paiement_erreur) lignes.push(el("p", { class: "banner danger", text: "Le paiement n'a pas pu être lancé : connectez-vous pour le relancer depuis la page de renouvellement." }));
+  d.replaceChildren(...lignes);
+}
+init();
+</script>
+</body>
+</html>
