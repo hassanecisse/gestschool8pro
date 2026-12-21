@@ -24,7 +24,7 @@ function shell({ title, nav, active, content, bands = "", who, sub, apps = false
   initBell();
 }
 ACT.burger = () => { const s = $("#side"); s.classList.toggle("open"); let sc = $(".scrim"); if (s.classList.contains("open") && !sc) { sc = document.createElement("div"); sc.className = "scrim"; sc.onclick = ACT.burger; document.body.append(sc); } else if (sc && !s.classList.contains("open")) sc.remove(); };
-ACT.logout = async () => { await API.logout(); ST.user = null; go("/"); toast("Vous êtes déconnecté"); };
+ACT.logout = async () => { await API.logout(); try { sessionStorage.removeItem("gs_last_activity"); } catch (_) {} ST.user = null; go("/"); toast("Vous êtes déconnecté"); };
 const bandHTML = (cls, inner, btn) => `<div class="band ${cls}">${inner}<span class="sp"></span>${btn || ""}</div>`;
 
 function supportBand(e) {
@@ -113,7 +113,7 @@ async function route() {
   const my = ++routing; $$(".scrim").forEach((x) => x.remove());
   const path = (location.hash.replace(/^#/, "") || "/").split("?")[0];
   try {
-    ST.cfg = await API.getConfig(); ST.etat = await API.etat(); ST.perms = ST.etat.profil ? await API.mesPermissions() : {}; applyCycleLabels(ST.etat); if (ST.etat.ecole) majReglagesPeda(ST.etat);
+    [ST.cfg, ST.etat] = await Promise.all([API.getConfig(), API.etat()]); ST.perms = ST.etat.profil ? await API.mesPermissions() : {}; applyCycleLabels(ST.etat); if (ST.etat.ecole) majReglagesPeda(ST.etat);
     if (my !== routing) return;
     const e = ST.etat, zone = path.startsWith("/admin") ? "admin" : path.startsWith("/app") ? "app" : "pub";
     if (zone !== "pub" && !e.connecte) return go("/connexion");
@@ -131,10 +131,33 @@ async function route() {
   renderDev();
 }
 
+const LIEN_AUTH = (() => { const h = location.hash || ""; const t = /[#&]type=(recovery|invite|signup)/.exec(h); const err = /[#&]error(_code)?=/.test(h) && /otp_expired|access_denied|expired/i.test(h); return { definir: !!t && /recovery|invite/.test(t[1]), expire: err }; })();   // lien reçu par e-mail (invitation / réinitialisation)
 async function boot() {
   API = CONFIG.SUPABASE_URL && CONFIG.SUPABASE_ANON_KEY ? Supa : Sim;
   try { await API.init(); } catch (e) { app().innerHTML = `<div class="auth"><div class="card box"><h3>Initialisation impossible</h3><p>${esc(e.message)}</p></div></div>`; return; }
-  ST.user = await API.restore(); window.__ready = true; route();
+  ST.user = await API.restore();
+  if (API === Supa) { if (ST.user && await inactiviteDepassee()) { try { await API.logout(); } catch (_) {} ST.user = null; setTimeout(() => toast("Session fermée après " + (INACTIVITE_MS / 3600000) + " h d'inactivité. Reconnectez-vous.", "bad"), 400); } surveillerInactivite(); }
+  if (LIEN_AUTH.definir && ST.user) { history.replaceState(null, "", location.pathname + "#/nouveau-mot-de-passe"); }
+  else if (LIEN_AUTH.expire) { history.replaceState(null, "", location.pathname + "#/connexion"); setTimeout(() => toast("Ce lien a expiré ou a déjà été utilisé. Demandez un nouveau lien (« Mot de passe oublié ? »).", "bad"), 500); }
+  window.__ready = true; route();
+}
+
+/* ---------- Déconnexion automatique après inactivité (4 h) ---------- */
+const INACTIVITE_MS = 4 * 3600 * 1000, K_ACT = "gs_last_activity";
+const derniereActivite = () => { try { return +sessionStorage.getItem(K_ACT) || 0; } catch (_) { return 0; } };
+const marquerActivite = () => { try { sessionStorage.setItem(K_ACT, String(Date.now())); } catch (_) { /* stockage indisponible */ } };
+async function inactiviteDepassee() { const l = derniereActivite(); return !!l && Date.now() - l > INACTIVITE_MS; }
+function surveillerInactivite() {
+  let dernier = 0; const bump = () => { const t = Date.now(); if (t - dernier > 15000) { dernier = t; marquerActivite(); } };
+  ["click", "keydown", "touchstart", "scroll", "mousemove"].forEach((ev) => window.addEventListener(ev, bump, { passive: true, capture: true }));
+  if (ST.user && !derniereActivite()) marquerActivite();
+  const verif = async () => {
+    if (!ST.user || !(await inactiviteDepassee())) return;
+    try { await API.logout(); } catch (_) { /* hors ligne : la session locale est quand même effacée */ }
+    ST.user = null; try { sessionStorage.removeItem(K_ACT); } catch (_) {}
+    go("/connexion"); toast("Session fermée après " + (INACTIVITE_MS / 3600000) + " h d'inactivité. Reconnectez-vous.", "bad");
+  };
+  setInterval(verif, 60000); document.addEventListener("visibilitychange", () => { if (!document.hidden) verif(); });
 }
 
 ACT.theme = () => {
@@ -142,3 +165,19 @@ ACT.theme = () => {
   document.documentElement.setAttribute("data-theme", n); try { localStorage.setItem("gs_theme", n); } catch (e) { /* stockage indisponible */ }
   const m = document.querySelector("meta[name=theme-color]"); if (m) m.setAttribute("content", n === "dark" ? "#0a0a0b" : "#F8F9FA");
 };
+
+/* ---------- Œil « afficher / masquer » sur tous les champs mot de passe ---------- */
+(function () {
+  const OEIL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+  const BARRE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18M10.6 5.1A10 10 0 0112 5c6 0 10 7 10 7a17 17 0 01-3.2 4M6.5 6.6A17 17 0 002 12s4 7 10 7a9.8 9.8 0 004.1-.9M9.9 9.9a3 3 0 004.2 4.2"/></svg>';
+  function equiper(inp) {
+    if (inp.dataset.pw || inp.type !== "password") return; inp.dataset.pw = "1";
+    const w = document.createElement("span"); w.className = "pwwrap"; inp.parentNode.insertBefore(w, inp); w.appendChild(inp);
+    const b = document.createElement("button"); b.type = "button"; b.className = "pweye"; b.setAttribute("aria-label", "Afficher le mot de passe"); b.title = "Afficher le mot de passe"; b.innerHTML = OEIL;
+    b.addEventListener("click", () => { const voir = inp.type === "password"; inp.type = voir ? "text" : "password"; b.innerHTML = voir ? BARRE : OEIL; const l = voir ? "Masquer le mot de passe" : "Afficher le mot de passe"; b.setAttribute("aria-label", l); b.title = l; inp.focus({ preventScroll: true }); });
+    w.appendChild(b);
+  }
+  const balayer = (r) => (r || document).querySelectorAll && (r || document).querySelectorAll('input[type="password"]:not([data-pw])').forEach(equiper);
+  let t = 0; new MutationObserver(() => { if (t) return; t = requestAnimationFrame(() => { t = 0; balayer(document); }); }).observe(document.documentElement, { childList: true, subtree: true });
+  document.addEventListener("DOMContentLoaded", () => balayer(document));
+})();

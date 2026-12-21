@@ -4,6 +4,7 @@
    ====================================================================== */
 const CONFIG = {
   SUPABASE_URL: (window.GS_CONFIG && window.GS_CONFIG.SUPABASE_URL) || "",            // ex. "https://abcd1234.supabase.co" (injecté par config.js au déploiement)
+  SITE_URL: (window.GS_CONFIG && window.GS_CONFIG.SITE_URL) || "",                  // site vitrine (optionnel, variable Vercel SITE_URL)
   SUPABASE_ANON_KEY: (window.GS_CONFIG && window.GS_CONFIG.SUPABASE_ANON_KEY) || "",   // clé publique « anon »
   BRAND: { nom: "GestSchool Pro", court: "GS", adresse: "Bamako, Mali", email: "facturation@gestschool.example", tel: "+223 00 00 00 00", rccm: "RCCM : à renseigner", mentions: "Reçu établi en FCFA. Service d'abonnement logiciel (SaaS)." }
 };

@@ -2,7 +2,7 @@
    PARTIE A — Portail public : accueil, inscription, connexion
    ====================================================================== */
 const pubTop = (e) => `<header class="pub-top"><div class="in"><a class="logo" href="#/"><i>${CONFIG.BRAND.court}</i>${esc(CONFIG.BRAND.nom)}</a>
-  <nav>${themeBtnHTML()}<a class="l" href="#/#tarifs" data-act="scroll" data-to="tarifs">Tarifs</a>${e && e.connecte ? `<a class="btn sm" href="#${e.super_admin && !e.profil ? "/admin" : "/app"}">Mon espace</a>` : `<a class="l" href="#/connexion">Connexion</a><a class="btn sm" href="#/inscription">Inscrire mon école</a>`}</nav></div></header>`;
+  <nav>${themeBtnHTML()}${CONFIG.SITE_URL ? `<a class="l" href="${esc(CONFIG.SITE_URL)}" rel="noopener">Site web</a>` : ""}<a class="l" href="#/#tarifs" data-act="scroll" data-to="tarifs">Tarifs</a>${e && e.connecte ? `<a class="btn sm" href="#${e.super_admin && !e.profil ? "/admin" : "/app"}">Mon espace</a>` : `<a class="l" href="#/connexion">Connexion</a><a class="btn sm" href="#/inscription">Inscrire mon école</a>`}</nav></div></header>`;
 ACT.scroll = (el) => { const t = document.getElementById(el.dataset.to); if (t) t.scrollIntoView({ behavior: "smooth" }); };
 const pubBands = (e) => (e.banniere && e.banniere.texte ? bandHTML("annonce", `${ic("bell")} <span>${esc(e.banniere.texte)}</span>`) : "") + (e.maintenance ? bandHTML("maint", `${ic("alert")} <span>${esc(e.maintenance_message)}</span>`) : "");
 
@@ -10,7 +10,7 @@ const pubBands = (e) => (e.banniere && e.banniere.texte ? bandHTML("annonce", `$
 let HOME_PER = "ANNUEL";
 addRoute("pub", /^\/$/, async (m, e) => {
   const c = ST.cfg, essai = c.essai_actif ? `${c.essai_duree_jours} jours d'essai gratuit` : "Abonnement sans engagement";
-  const feats = [["school", "Fondamental & Lycée", "1re à 9e année avec DEF ; 10e, 11e et Terminale par séries avec coefficients et Baccalauréat."], ["chart", "Pilotage consolidé", "Effectifs et recettes des deux cycles réunis pour la Direction Générale."],
+  const feats = [["school", "Tous les cycles", "Petite enfance (crèche et jardin), Fondamental avec DEF, Lycée par séries avec Baccalauréat, Technique et Professionnel."], ["chart", "Pilotage consolidé", "Effectifs et recettes des deux cycles réunis pour la Direction Générale."],
     ["shield", "Sécurité par rôles", "Directeur, comptable, censeur, enseignant : chacun ne voit que ce qui le concerne."], ["card", "Paiement local", "Mobile Money et carte via FedaPay, en FCFA, avec reçu A4 imprimable."],
     ["archive", "Sauvegardes & corbeille", "Enregistrement continu, 15 versions internes, suppression réversible."], ["globe", "Multi-pays", "Espace OHADA et au-delà : pays, indicatifs et devises d'affichage."]];
   const tarifsHTML = () => { const k = { MENSUEL: "prix_mensuel", TRIMESTRIEL: "prix_trimestriel", ANNUEL: "prix_annuel" }[HOME_PER]; const u = { MENSUEL: "mois", TRIMESTRIEL: "trimestre", ANNUEL: "an" }[HOME_PER];
@@ -19,14 +19,14 @@ addRoute("pub", /^\/$/, async (m, e) => {
       <a class="btn full" style="margin-top:16px" href="#/inscription">${c.essai_actif ? "Essayer gratuitement" : "Souscrire"}</a></div>`).join("") + c.tarifs.filter((t) => !t.commandable).map((t) => `<div class="pc" style="opacity:.6"><h3>${esc(t.libelle)}</h3><span class="tag">Bientôt disponible</span></div>`).join(""); };
   app().innerHTML = `${pubBands(e)}${pubTop(e)}
   <section class="hero"><div class="in"><span class="tag">${esc(essai)}</span><h1 style="margin-top:14px">La gestion de votre école, <em>élevée au rang d'excellence</em>.</h1>
-    <p>Inscriptions, notes, bulletins, finances, équipe et abonnement : une plateforme sécurisée pour le Fondamental et le Lycée, pensée pour le Mali et l'espace OHADA.</p>
+    <p>Inscriptions, notes, bulletins, finances, équipe et abonnement : une plateforme sécurisée pour la petite enfance, le Fondamental, le Lycée et le Technique, pensée pour le Mali et l'espace OHADA.</p>
     <div class="cta"><a class="btn lg" href="#/inscription">${ic("play")} ${c.essai_actif ? `Démarrer l'essai de ${c.essai_duree_jours} jours` : "Inscrire mon école"}</a><a class="btn lg ghost" href="#/connexion">J'ai déjà un compte</a></div></div></section>
   <section class="sec"><div class="in"><h2>Tout pour piloter un établissement</h2><div class="sub">Des fonctionnalités sérieuses, une interface sobre.</div><div class="feat">${feats.map(([i, t, d]) => `<div class="card">${ic(i)}<h3>${t}</h3><p class="mut" style="margin:0">${d}</p></div>`).join("")}</div></div></section>
-  <section class="sec dark" id="tarifs"><div class="in"><h2>Tarifs clairs, en FCFA</h2><div class="sub">Choisissez vos cycles ; le pack Complexe réunit Fondamental et Lycée.</div>
+  <section class="sec dark" id="tarifs"><div class="in"><h2>Tarifs clairs, en FCFA</h2><div class="sub">Choisissez vos cycles ; les packs réunissent plusieurs cycles à prix réduit.</div>
     <div class="seg" id="seg" style="margin-bottom:22px">${["MENSUEL", "TRIMESTRIEL", "ANNUEL"].map((p) => `<button data-act="home-per" data-p="${p}" class="${HOME_PER === p ? "on" : ""}">${PER_LIB[p]}</button>`).join("")}</div>
     <div class="price-cards" id="pcards">${tarifsHTML()}</div></div></section>
   <section class="sec"><div class="in c"><h2>Prêt à commencer ?</h2><p class="mut">${c.essai_actif ? `${c.essai_duree_jours} jours offerts, sans carte bancaire.` : "Souscrivez en quelques minutes."}</p><a class="btn lg" href="#/inscription">Créer le compte de mon école</a></div></section>
-  <footer class="foot">© ${NOW().getFullYear()} ${esc(CONFIG.BRAND.nom)} — ${esc(CONFIG.BRAND.adresse)} · <a href="#/cgu">Conditions d'utilisation</a> · <a href="#/confidentialite">Confidentialité</a></footer>`;
+  <footer class="foot">© ${NOW().getFullYear()} ${esc(CONFIG.BRAND.nom)} — ${esc(CONFIG.BRAND.adresse)} · <a href="#/cgu">Conditions d'utilisation</a> · <a href="#/confidentialite">Confidentialité</a> · <a href="#/installer">Installer l\'application</a>${CONFIG.SITE_URL ? ` · <a href="${esc(CONFIG.SITE_URL)}" rel="noopener">Site web</a>` : ""}</footer>`;
   ACT["home-per"] = (el) => { HOME_PER = el.dataset.p; $$("#seg button").forEach((b) => b.classList.toggle("on", b.dataset.p === HOME_PER)); $("#pcards").innerHTML = tarifsHTML(); };
 });
 
@@ -120,13 +120,45 @@ addRoute("pub", /^\/connexion$/, async (m, e) => {
     <div class="err" id="lerr" style="color:var(--bad);font-weight:600;margin-bottom:8px"></div><button class="btn full lg" type="submit">Se connecter</button></form>
     ${API.mode === "supabase" ? `<p class="c sm" style="margin-bottom:0"><a href="#" data-act="forgot">Mot de passe oublié ?</a></p>` : ""}</div>
     ${demo.length ? `<div class="card"><h3 style="font-size:16px">${ic("flask")} Comptes de démonstration</h3><p class="mut sm" style="margin-top:0">Cliquez pour vous connecter instantanément (mode simulation).</p><div style="display:grid;gap:6px">${demo.map(([em, pw, lab], i) => `<button class="btn line sm" style="justify-content:space-between" data-act="demo-login" data-i="${i}"><span>${esc(lab)}</span><span class="mut">${esc(em)}</span></button>`).join("")}</div></div>` : ""}
-    <p class="c mut sm">Pas encore de compte ? <a href="#/inscription">Inscrire mon école</a></p></div></div>`;
+    <p class="c mut sm">Pas encore de compte ? <a href="#/inscription">Inscrire mon école</a><br><a href="#/installer">${ic("download", 14)} Installer l\'application</a></p></div></div>`;
   const doLogin = async (em, pw) => { const er = $("#lerr"); er.textContent = ""; try { ST.user = await API.login(em, pw); const s = await API.etat(); go(s.super_admin && !s.profil ? "/admin" : "/app"); } catch (x) { er.textContent = errMsg(x); } };
   $("#lf").addEventListener("submit", (ev) => { ev.preventDefault(); doLogin(ev.target.email.value, ev.target.pw.value); });
   ACT["demo-login"] = (el) => { const [em, pw] = demo[Number(el.dataset.i)]; return doLogin(em, pw); };
   ACT.forgot = async () => { const em = $("#lf").email.value.trim(); if (!emailOk(em)) return toast("Saisissez d'abord votre e-mail", "bad"); await API.resetPassword(em); toast("Si ce compte existe, un e-mail de réinitialisation vient d'être envoyé.", "ok"); };
 });
 
+
+/* ---------- Installer l'application (PWA : installation réelle sur téléphone, tablette ou ordinateur) ---------- */
+addRoute("pub", /^\/installer$/, async (m, e) => {
+  const dejaInstallee = () => window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+  const ua = navigator.userAgent, ios = /iphone|ipad|ipod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1), android = /android/i.test(ua);
+  const nav = /edg\//i.test(ua) ? "Edge" : /firefox|fxios/i.test(ua) ? "Firefox" : /crios|chrome/i.test(ua) ? "Chrome" : /safari/i.test(ua) ? "Safari" : "votre navigateur";
+  const rendre = () => {
+    let corps;
+    if (dejaInstallee()) corps = `<div class="welcome"><span class="wk">${ic("check", 20)}</span><div><b>L'application est déjà installée</b><p>Vous l'utilisez en ce moment depuis votre écran d'accueil.</p></div></div><a class="btn full lg" href="#/app">Ouvrir l'application</a>`;
+    else if (PWA_EVT) corps = `<button class="btn full lg" id="pwaGo" data-act="pwa-install">${ic("download")} Installer l'application maintenant</button><p class="mut sm c" style="margin-top:10px">L'installation prend quelques secondes et ne consomme presque pas d'espace.</p>`;
+    else if (ios) corps = `<ol class="sm" style="line-height:1.8;padding-left:20px;margin:0"><li>Ouvrez cette page dans <b>Safari</b> (pas dans un autre navigateur).</li><li>Touchez le bouton <b>Partager</b> (carré avec une flèche vers le haut).</li><li>Choisissez <b>« Sur l'écran d'accueil »</b>.</li><li>Touchez <b>Ajouter</b> : l'icône GestSchool Pro apparaît sur votre téléphone.</li></ol>`;
+    else corps = `<p class="sm" style="margin-top:0">${android ? "Ouvrez le menu <b>⋮</b> de " + esc(nav) + " puis choisissez <b>« Installer l'application »</b> (ou « Ajouter à l'écran d'accueil »)." : "Dans la barre d'adresse de " + esc(nav) + ", cliquez sur l'icône <b>Installer</b> (écran avec une flèche) à droite de l'adresse, ou ouvrez le menu puis <b>« Installer GestSchool Pro »</b>."}</p><p class="mut sm">Si l'option n'apparaît pas, ouvrez l'adresse dans <b>Chrome</b> ou <b>Edge</b>${ios ? "" : " (Firefox sur ordinateur ne permet pas l'installation)"}.</p>`;
+    app().innerHTML = `${pubTop(e)}<div class="auth"><div class="box"><div class="card"><div style="text-align:center;margin-bottom:10px"><img src="icons/icon-192.png" alt="" width="84" height="84" style="border-radius:20px"></div><h3 style="text-align:center">Installer ${esc(CONFIG.BRAND.nom)}</h3><p class="mut sm c" style="margin-top:0">Accédez à votre école en un geste depuis l'écran d'accueil, plein écran, avec démarrage rapide.</p>${corps}<p class="c mut sm" style="margin-bottom:0;margin-top:14px"><a href="#/connexion">Se connecter</a></p></div></div></div>`;
+  };
+  rendre(); if (!PWA_EVT && !dejaInstallee()) setTimeout(() => { if (PWA_EVT && location.hash === "#/installer") rendre(); }, 1500);   // l'événement d'installation peut arriver juste après le chargement
+  window.addEventListener("appinstalled", () => { if (location.hash === "#/installer") rendre(); }, { once: true });
+});
+
+/* ---------- Définir son mot de passe (lien d'invitation ou de réinitialisation reçu par e-mail) ---------- */
+addRoute("pub", /^\/nouveau-mot-de-passe$/, async (m, e) => {
+  if (!e.connecte) return go("/connexion");
+  app().innerHTML = `${pubTop(e)}<div class="auth"><div class="box"><div class="card"><h3>Choisissez votre mot de passe</h3><p class="mut sm" style="margin-top:0">Ce mot de passe vous servira à vous connecter à ${esc(CONFIG.BRAND.nom)}.</p>
+    <form id="npf" novalidate><div class="f"><label>Nouveau mot de passe</label><input name="p1" type="password" autocomplete="new-password" maxlength="72" required><div class="hint">10 caractères min., avec majuscules, minuscules et chiffres.</div></div>
+    <div class="f"><label>Confirmer le mot de passe</label><input name="p2" type="password" autocomplete="new-password" maxlength="72" required></div>
+    <div class="err" id="nperr" style="color:var(--bad);font-weight:600;margin-bottom:8px"></div><button class="btn full lg" type="submit">Enregistrer et continuer</button></form></div></div></div>`;
+  $("#npf").addEventListener("submit", async (ev) => {
+    ev.preventDefault(); const er = $("#nperr"); er.textContent = ""; const p1 = ev.target.p1.value, p2 = ev.target.p2.value;
+    if (pwFaible(p1)) { er.textContent = "10 caractères min., avec majuscules, minuscules et chiffres."; return; }
+    if (p1 !== p2) { er.textContent = "Les mots de passe ne correspondent pas."; return; }
+    try { await API.definirMotDePasse(p1); const s = await API.etat(); toast("Mot de passe enregistré", "ok"); go(s.super_admin && !s.profil ? "/admin" : "/app"); } catch (x) { er.textContent = errMsg(x); }
+  });
+});
 
 /* ---------- Lot 4 : vérification en deux étapes (code à 6 chiffres envoyé par e-mail) ---------- */
 const deviceId = () => { try { let d = localStorage.getItem("gs_device"); if (!d) { d = (crypto.randomUUID ? crypto.randomUUID() : uid() + uid()); localStorage.setItem("gs_device", d); } return d; } catch (_) { return "anonyme"; } };

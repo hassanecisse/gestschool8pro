@@ -25,7 +25,7 @@ async function refreshBell(silencieux) {
 function initBell() {
   if (BELL.off) { BELL.off(); BELL.off = null; } clearInterval(BELL.timer);
   if (!$("#bcnt")) return;
-  BELL.off = API.notifsAbonner(() => refreshBell()); BELL.timer = setInterval(() => refreshBell(), 30000); refreshBell(true);
+  BELL.off = API.notifsAbonner(() => refreshBell()); BELL.timer = setInterval(() => refreshBell(), 120000); refreshBell(true);
 }
 ACT.bell = () => { const p = $("#bpanel"); if (!p) return; p.hidden = !p.hidden; if (!p.hidden) paintBell(); };
 ACT["bell-all"] = async () => { await API.notifsLues(null); await refreshBell(true); };

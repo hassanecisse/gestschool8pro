@@ -176,6 +176,16 @@ table.t tr:hover td{background:#fdfbf4}
 .welcome b{color:var(--g2);font-family:var(--serif);font-size:16px}.welcome p{margin:4px 0 0;font-size:13px;line-height:1.5;color:#c9c3ad}.welcome .wk{color:var(--g2);padding-top:2px}
 @media(max-width:600px){.hbar{padding:12px 16px}.hme span{display:none}.hmain{padding:26px 16px 40px}.apps{grid-template-columns:1fr 1fr;gap:12px}.tile{padding:18px 16px;min-height:160px}.tile p{display:none}.appsbtn span{display:none}}
 
+/* Adaptation écran : e-mails / noms longs jamais plus larges que l'écran */
+.hbar{min-width:0}.hbar .logo{flex-shrink:0}.hme{min-width:0;max-width:46vw}.hme b,.hme span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.me{min-width:0}.me b,.me span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.topbar h2{min-width:0;overflow:hidden;text-overflow:ellipsis}.pub-top .logo{flex-shrink:0}
+html,body{max-width:100%;overflow-x:hidden}
+@media(max-width:600px){.hbar{gap:8px}.hbar .logo{font-size:16px}.hme{max-width:38vw}.hme b{font-size:13px}.pub-top .in{padding:10px 12px;gap:8px}.pub-top nav{gap:4px}.pub-top nav a.l{padding:6px 6px;font-size:13px}}
+/* Œil « afficher le mot de passe » */
+.pwwrap{position:relative;display:block}.pwwrap>input{padding-right:46px!important}
+.pweye{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:34px;height:34px;display:inline-flex;align-items:center;justify-content:center;border:0;background:transparent;color:var(--mut,#6c757d);border-radius:8px;cursor:pointer;padding:0}
+.pweye:hover{color:var(--g)}.pweye:focus-visible{outline:2px solid var(--g)}.pweye svg{width:20px;height:20px}
 /* Lot 2 : matrice de permissions, badges, logo, impression école */
 .bdg{font-style:normal;font-size:10px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;background:var(--g3);color:#6b5200;border-radius:99px;padding:1px 7px;margin-left:6px;white-space:nowrap}
 .side nav a .bdg{margin-left:auto;background:rgba(214,170,60,.18);color:var(--g2)}

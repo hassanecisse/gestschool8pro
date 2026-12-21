@@ -386,6 +386,7 @@ const Sim = (() => {
       S.session = { user_id: u.id, email: u.email }; save(); return { id: u.id, email: u.email };
     },
     async logout() { S.session = null; save(); },
+    async definirMotDePasse() { return true; },   // simulation : rien à enregistrer
     async restore() { return S.session ? { id: S.session.user_id, email: S.session.email } : null; },
 
     /* ----- Public ----- */

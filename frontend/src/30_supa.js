@@ -7,13 +7,19 @@ const Supa = (() => {
   let sb = null, cache = { tid: null };
   const conv = (error) => { const m = String((error && error.message) || error || "Erreur"); const r = m.match(/^([A-Z][A-Z_]+)(?::\s*([\s\S]*))?$/); return r ? E(r[1], r[2] || r[1]) : E("ERREUR_SERVEUR", m); };
   const ok = ({ data, error }) => { if (error) throw conv(error); return data; };
-  const rpc = async (n, a) => ok(await sb.rpc(n, a || {}));
+  // Cache court : l'écran ne refait plus 6 à 8 appels réseau à chaque clic (la latence vers Supabase est élevée depuis l'Afrique de l'Ouest).
+  const TTL_CFG = 60000, TTL_ETAT = 20000; let C_CFG = null, C_ETAT = null, C_PERM = null; const URLS = {};
+  const purge = () => { C_ETAT = null; C_PERM = null; };
+  const LECTURE = /^(get_|mes_|mon_|etat_|is_|info_|reglages_|support_etat|support_permissions|previsualiser|portail_consulter)/;
+  const rpc = async (n, a) => { if (!LECTURE.test(n)) purge(); return ok(await sb.rpc(n, a || {})); };
   let SUPPORT_TID = null; try { SUPPORT_TID = sessionStorage.getItem("gs_support") || null; } catch (_) {}
   const notifierEvt = (corps) => fn("notify-event", corps, true).catch((e) => console.warn("notify-event :", e && e.message));   // e-mail au mieux : n'échoue jamais l'action
   async function fn(nom, corps, avecJwt = true) {
     const { data: s } = await sb.auth.getSession();
     const h = { "Content-Type": "application/json", apikey: CONFIG.SUPABASE_ANON_KEY, Authorization: "Bearer " + ((avecJwt && s.session && s.session.access_token) || CONFIG.SUPABASE_ANON_KEY) };
-    const r = await fetch(`${CONFIG.SUPABASE_URL}/functions/v1/${nom}`, { method: "POST", headers: h, body: JSON.stringify(corps || {}) });
+    purge();
+    let r; try { r = await fetch(`${CONFIG.SUPABASE_URL}/functions/v1/${nom}`, { method: "POST", headers: h, body: JSON.stringify(corps || {}) }); }
+    catch (x) { throw E("FONCTION_INJOIGNABLE", "Le service « " + nom + " » ne répond pas (fonction non déployée, « Verify JWT » activé, ou secret APP_URL différent de l'adresse de l'application). Voir DEPLOIEMENT.md, section « Failed to fetch »."); }
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw E((j.error && j.error.code) || "ERREUR_SERVEUR", (j.error && j.error.message) || "Erreur serveur");
     return j;
@@ -23,15 +29,16 @@ const Supa = (() => {
     mode: "supabase",
     async init() {
       if (!window.supabase) await new Promise((res, rej) => { const s = document.createElement("script"); s.src = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"; s.onload = res; s.onerror = () => rej(new Error("Chargement du client Supabase impossible")); document.head.append(s); });
-      sb = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
+      sb = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true, storage: window.sessionStorage } }   /* session conservée tant que l'onglet / l'application reste ouvert ; fermer = déconnexion */);
     },
     seedAccounts: () => [], now: () => new Date(), offsetDays: () => 0,
-    async login(email, pw) { const { data, error } = await sb.auth.signInWithPassword({ email: email.trim(), password: pw }); if (error) throw E("IDENTIFIANTS_INVALIDES", error.message); return data.user; },
-    async logout() { SUPPORT_TID = null; try { sessionStorage.removeItem("gs_support"); } catch (_) {} await sb.auth.signOut(); cache = { tid: null }; },
+    async login(email, pw) { purge(); C_CFG = null; const { data, error } = await sb.auth.signInWithPassword({ email: email.trim(), password: pw }); if (error) throw E("IDENTIFIANTS_INVALIDES", error.message); return data.user; },
+    async logout() { purge(); C_CFG = null; SUPPORT_TID = null; try { sessionStorage.removeItem("gs_support"); } catch (_) {} await sb.auth.signOut(); cache = { tid: null }; },
     async restore() { const { data } = await sb.auth.getSession(); return data.session ? data.session.user : null; },
+    async definirMotDePasse(pw) { const { error } = await sb.auth.updateUser({ password: pw }); if (error) throw E(/weak|short|pwned|least/i.test(error.message) ? "MOT_DE_PASSE_FAIBLE" : "ERREUR_SERVEUR", /same/i.test(error.message) ? "Choisissez un mot de passe différent de l'ancien." : error.message); },
     async resetPassword(email) { const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.href.split("#")[0] }); if (error) throw conv(error); },
 
-    async getConfig() { return rpc("get_public_config"); },
+    async getConfig() { if (C_CFG && Date.now() - C_CFG.t < TTL_CFG) return C_CFG.v; const v = await rpc("get_public_config"); C_CFG = { t: Date.now(), v }; return v; },
     async preview(c, p, promo) { return rpc("previsualiser_commande", { p_cycles: c, p_periode: p, p_promo: promo || null }); },
     async register(b) { return fn("register-school", b, false); },
     async infoEcole(tid) { const r = await rpc("info_publique_ecole", { p_tenant: tid }); if (!r) throw Object.assign(new Error("ECOLE_INTROUVABLE"), { code: "ECOLE_INTROUVABLE" }); return r; },
@@ -44,10 +51,17 @@ const Supa = (() => {
     async paiementRecuCree(id) { return rpc("paiement_portail_recu_cree", { p_id: id }); },
     async paiementConfig(corps) { return fn("school-fedapay-config", corps || { action: "etat" }); },
     async etat() {
+      if (C_ETAT && Date.now() - C_ETAT.t < TTL_ETAT && C_ETAT.sup === SUPPORT_TID) return C_ETAT.v;
+      const v = await api._etat(); C_ETAT = { t: Date.now(), v, sup: SUPPORT_TID }; return v;
+    },
+    async _etat() {
       const { data: s } = await sb.auth.getSession(); if (!s.session) { const c = await rpc("get_public_config"); return { connecte: false, maintenance: c.mode_maintenance, maintenance_message: c.maintenance_message, banniere: c.banniere }; }
       { const f = await rpc("etat_2fa"); if (f && f.obligatoire && !f.verifiee) { const c = await rpc("get_public_config"); return { connecte: true, otp_requis: true, email: f.email || s.session.user.email, maintenance: c.mode_maintenance, maintenance_message: c.maintenance_message, banniere: c.banniere }; } }
       if (SUPPORT_TID) { const e = await rpc("support_etat", { p_tenant: SUPPORT_TID }); cache.tid = SUPPORT_TID; e.profil.email = s.session.user.email; e.ecole.logo = await api.logoUrl(e.ecole.logo_path); e.ecole.cachet = await api.logoUrl(e.ecole.cachet_path); e.niveau = "OWNER"; return e; }
-      const e = await rpc("get_mon_etat"); if (e.profil) { e.profil.email = s.session.user.email; cache.tid = e.ecole.id; e.ecole.logo = await api.logoUrl(e.ecole.logo_path); e.ecole.cachet = await api.logoUrl(e.ecole.cachet_path); try { Object.assign(e.ecole, (await rpc("reglages_pedagogiques")) || {}); } catch (x) { /* partie 11 non installée : valeurs par défaut */ } }
+      const e = await rpc("get_mon_etat");
+      if (e.profil) { e.profil.email = s.session.user.email; cache.tid = e.ecole.id;
+        const [lg, ct, rg] = await Promise.all([api.logoUrl(e.ecole.logo_path), api.logoUrl(e.ecole.cachet_path), rpc("reglages_pedagogiques").catch(() => null)]);   // en parallèle
+        e.ecole.logo = lg; e.ecole.cachet = ct; if (rg) Object.assign(e.ecole, rg); }
       if (e.super_admin) { e.niveau = (await rpc("is_super_admin", { p_min: "OWNER" })) ? "OWNER" : "SUPPORT"; } return e;
     },
     async permissions(role) { return ok(await sb.from("role_permissions").select("*").eq("role", role)); },
@@ -57,7 +71,7 @@ const Supa = (() => {
       const r = ok(await sb.from("cycle_data").update({ payload }).eq("tenant_id", cache.tid).eq("cycle", cycle).eq("collection", coll).eq("version", version).select("version"));
       if (!r.length) throw E("CONFLIT_VERSION"); return r[0].version;
     },
-    async mesPermissions() { return (SUPPORT_TID ? await rpc("support_permissions") : await rpc("mes_permissions")) || {}; },
+    async mesPermissions() { if (C_PERM && Date.now() - C_PERM.t < TTL_ETAT && C_PERM.sup === SUPPORT_TID) return C_PERM.v; const v = (SUPPORT_TID ? await rpc("support_permissions") : await rpc("mes_permissions")) || {}; C_PERM = { t: Date.now(), v, sup: SUPPORT_TID }; return v; },
     async team() { return rpc("mon_equipe"); },
     async invite(b) { return fn("invite-staff", b); },
     async updateMember(id, roleId, actif) { return rpc("maj_membre_v2", { p_user: id, p_role_id: roleId || null, p_actif: actif }); },
@@ -119,7 +133,7 @@ const Supa = (() => {
       sb.auth.getSession().then(({ data }) => { if (stop || !data.session) return; ch = sb.channel("notif-" + data.session.user.id).on("postgres_changes", { event: "INSERT", schema: "public", table: "notifications_internes", filter: "user_id=eq." + data.session.user.id }, () => cb()).subscribe(); });
       return () => { stop = true; if (ch) sb.removeChannel(ch); };
     },
-    async logoUrl(path) { if (!path) return null; const r = await sb.storage.from("logos-ecoles").createSignedUrl(path, 3600); return r.error ? null : r.data.signedUrl; },
+    async logoUrl(path) { if (!path) return null; const u = URLS[path]; if (u && Date.now() - u.t < 3000000) return u.v; const r = await sb.storage.from("logos-ecoles").createSignedUrl(path, 3600); const v = r.error ? null : r.data.signedUrl; if (v) URLS[path] = { t: Date.now(), v }; return v; },
     async checkout({ cycles, periode, promo }) { return fn("create-fedapay-checkout", { cycles, periode, code_promo: promo || null }); },
     async myPayments() { return ok(await sb.from("abonnements").select("*").order("created_at", { ascending: false })); },
 

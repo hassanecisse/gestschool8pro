@@ -176,6 +176,16 @@ table.t tr:hover td{background:#fdfbf4}
 .welcome b{color:var(--g2);font-family:var(--serif);font-size:16px}.welcome p{margin:4px 0 0;font-size:13px;line-height:1.5;color:#c9c3ad}.welcome .wk{color:var(--g2);padding-top:2px}
 @media(max-width:600px){.hbar{padding:12px 16px}.hme span{display:none}.hmain{padding:26px 16px 40px}.apps{grid-template-columns:1fr 1fr;gap:12px}.tile{padding:18px 16px;min-height:160px}.tile p{display:none}.appsbtn span{display:none}}
 
+/* Adaptation écran : e-mails / noms longs jamais plus larges que l'écran */
+.hbar{min-width:0}.hbar .logo{flex-shrink:0}.hme{min-width:0;max-width:46vw}.hme b,.hme span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.me{min-width:0}.me b,.me span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.topbar h2{min-width:0;overflow:hidden;text-overflow:ellipsis}.pub-top .logo{flex-shrink:0}
+html,body{max-width:100%;overflow-x:hidden}
+@media(max-width:600px){.hbar{gap:8px}.hbar .logo{font-size:16px}.hme{max-width:38vw}.hme b{font-size:13px}.pub-top .in{padding:10px 12px;gap:8px}.pub-top nav{gap:4px}.pub-top nav a.l{padding:6px 6px;font-size:13px}}
+/* Œil « afficher le mot de passe » */
+.pwwrap{position:relative;display:block}.pwwrap>input{padding-right:46px!important}
+.pweye{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:34px;height:34px;display:inline-flex;align-items:center;justify-content:center;border:0;background:transparent;color:var(--mut,#6c757d);border-radius:8px;cursor:pointer;padding:0}
+.pweye:hover{color:var(--g)}.pweye:focus-visible{outline:2px solid var(--g)}.pweye svg{width:20px;height:20px}
 /* Lot 2 : matrice de permissions, badges, logo, impression école */
 .bdg{font-style:normal;font-size:10px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;background:var(--g3);color:#6b5200;border-radius:99px;padding:1px 7px;margin-left:6px;white-space:nowrap}
 .side nav a .bdg{margin-left:auto;background:rgba(214,170,60,.18);color:var(--g2)}
@@ -304,6 +314,7 @@ const LEGAL={"cgu":"# Conditions Générales d'Utilisation et de Vente — GestS
    ====================================================================== */
 const CONFIG = {
   SUPABASE_URL: (window.GS_CONFIG && window.GS_CONFIG.SUPABASE_URL) || "",            // ex. "https://abcd1234.supabase.co" (injecté par config.js au déploiement)
+  SITE_URL: (window.GS_CONFIG && window.GS_CONFIG.SITE_URL) || "",                  // site vitrine (optionnel, variable Vercel SITE_URL)
   SUPABASE_ANON_KEY: (window.GS_CONFIG && window.GS_CONFIG.SUPABASE_ANON_KEY) || "",   // clé publique « anon »
   BRAND: { nom: "GestSchool Pro", court: "GS", adresse: "Bamako, Mali", email: "facturation@gestschool.example", tel: "+223 00 00 00 00", rccm: "RCCM : à renseigner", mentions: "Reçu établi en FCFA. Service d'abonnement logiciel (SaaS)." }
 };
@@ -874,6 +885,7 @@ const Sim = (() => {
       S.session = { user_id: u.id, email: u.email }; save(); return { id: u.id, email: u.email };
     },
     async logout() { S.session = null; save(); },
+    async definirMotDePasse() { return true; },   // simulation : rien à enregistrer
     async restore() { return S.session ? { id: S.session.user_id, email: S.session.email } : null; },
 
     /* ----- Public ----- */
@@ -1380,13 +1392,19 @@ const Supa = (() => {
   let sb = null, cache = { tid: null };
   const conv = (error) => { const m = String((error && error.message) || error || "Erreur"); const r = m.match(/^([A-Z][A-Z_]+)(?::\s*([\s\S]*))?$/); return r ? E(r[1], r[2] || r[1]) : E("ERREUR_SERVEUR", m); };
   const ok = ({ data, error }) => { if (error) throw conv(error); return data; };
-  const rpc = async (n, a) => ok(await sb.rpc(n, a || {}));
+  // Cache court : l'écran ne refait plus 6 à 8 appels réseau à chaque clic (la latence vers Supabase est élevée depuis l'Afrique de l'Ouest).
+  const TTL_CFG = 60000, TTL_ETAT = 20000; let C_CFG = null, C_ETAT = null, C_PERM = null; const URLS = {};
+  const purge = () => { C_ETAT = null; C_PERM = null; };
+  const LECTURE = /^(get_|mes_|mon_|etat_|is_|info_|reglages_|support_etat|support_permissions|previsualiser|portail_consulter)/;
+  const rpc = async (n, a) => { if (!LECTURE.test(n)) purge(); return ok(await sb.rpc(n, a || {})); };
   let SUPPORT_TID = null; try { SUPPORT_TID = sessionStorage.getItem("gs_support") || null; } catch (_) {}
   const notifierEvt = (corps) => fn("notify-event", corps, true).catch((e) => console.warn("notify-event :", e && e.message));   // e-mail au mieux : n'échoue jamais l'action
   async function fn(nom, corps, avecJwt = true) {
     const { data: s } = await sb.auth.getSession();
     const h = { "Content-Type": "application/json", apikey: CONFIG.SUPABASE_ANON_KEY, Authorization: "Bearer " + ((avecJwt && s.session && s.session.access_token) || CONFIG.SUPABASE_ANON_KEY) };
-    const r = await fetch(`${CONFIG.SUPABASE_URL}/functions/v1/${nom}`, { method: "POST", headers: h, body: JSON.stringify(corps || {}) });
+    purge();
+    let r; try { r = await fetch(`${CONFIG.SUPABASE_URL}/functions/v1/${nom}`, { method: "POST", headers: h, body: JSON.stringify(corps || {}) }); }
+    catch (x) { throw E("FONCTION_INJOIGNABLE", "Le service « " + nom + " » ne répond pas (fonction non déployée, « Verify JWT » activé, ou secret APP_URL différent de l'adresse de l'application). Voir DEPLOIEMENT.md, section « Failed to fetch »."); }
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw E((j.error && j.error.code) || "ERREUR_SERVEUR", (j.error && j.error.message) || "Erreur serveur");
     return j;
@@ -1396,15 +1414,16 @@ const Supa = (() => {
     mode: "supabase",
     async init() {
       if (!window.supabase) await new Promise((res, rej) => { const s = document.createElement("script"); s.src = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"; s.onload = res; s.onerror = () => rej(new Error("Chargement du client Supabase impossible")); document.head.append(s); });
-      sb = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
+      sb = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true, storage: window.sessionStorage } }   /* session conservée tant que l'onglet / l'application reste ouvert ; fermer = déconnexion */);
     },
     seedAccounts: () => [], now: () => new Date(), offsetDays: () => 0,
-    async login(email, pw) { const { data, error } = await sb.auth.signInWithPassword({ email: email.trim(), password: pw }); if (error) throw E("IDENTIFIANTS_INVALIDES", error.message); return data.user; },
-    async logout() { SUPPORT_TID = null; try { sessionStorage.removeItem("gs_support"); } catch (_) {} await sb.auth.signOut(); cache = { tid: null }; },
+    async login(email, pw) { purge(); C_CFG = null; const { data, error } = await sb.auth.signInWithPassword({ email: email.trim(), password: pw }); if (error) throw E("IDENTIFIANTS_INVALIDES", error.message); return data.user; },
+    async logout() { purge(); C_CFG = null; SUPPORT_TID = null; try { sessionStorage.removeItem("gs_support"); } catch (_) {} await sb.auth.signOut(); cache = { tid: null }; },
     async restore() { const { data } = await sb.auth.getSession(); return data.session ? data.session.user : null; },
+    async definirMotDePasse(pw) { const { error } = await sb.auth.updateUser({ password: pw }); if (error) throw E(/weak|short|pwned|least/i.test(error.message) ? "MOT_DE_PASSE_FAIBLE" : "ERREUR_SERVEUR", /same/i.test(error.message) ? "Choisissez un mot de passe différent de l'ancien." : error.message); },
     async resetPassword(email) { const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.href.split("#")[0] }); if (error) throw conv(error); },
 
-    async getConfig() { return rpc("get_public_config"); },
+    async getConfig() { if (C_CFG && Date.now() - C_CFG.t < TTL_CFG) return C_CFG.v; const v = await rpc("get_public_config"); C_CFG = { t: Date.now(), v }; return v; },
     async preview(c, p, promo) { return rpc("previsualiser_commande", { p_cycles: c, p_periode: p, p_promo: promo || null }); },
     async register(b) { return fn("register-school", b, false); },
     async infoEcole(tid) { const r = await rpc("info_publique_ecole", { p_tenant: tid }); if (!r) throw Object.assign(new Error("ECOLE_INTROUVABLE"), { code: "ECOLE_INTROUVABLE" }); return r; },
@@ -1417,10 +1436,17 @@ const Supa = (() => {
     async paiementRecuCree(id) { return rpc("paiement_portail_recu_cree", { p_id: id }); },
     async paiementConfig(corps) { return fn("school-fedapay-config", corps || { action: "etat" }); },
     async etat() {
+      if (C_ETAT && Date.now() - C_ETAT.t < TTL_ETAT && C_ETAT.sup === SUPPORT_TID) return C_ETAT.v;
+      const v = await api._etat(); C_ETAT = { t: Date.now(), v, sup: SUPPORT_TID }; return v;
+    },
+    async _etat() {
       const { data: s } = await sb.auth.getSession(); if (!s.session) { const c = await rpc("get_public_config"); return { connecte: false, maintenance: c.mode_maintenance, maintenance_message: c.maintenance_message, banniere: c.banniere }; }
       { const f = await rpc("etat_2fa"); if (f && f.obligatoire && !f.verifiee) { const c = await rpc("get_public_config"); return { connecte: true, otp_requis: true, email: f.email || s.session.user.email, maintenance: c.mode_maintenance, maintenance_message: c.maintenance_message, banniere: c.banniere }; } }
       if (SUPPORT_TID) { const e = await rpc("support_etat", { p_tenant: SUPPORT_TID }); cache.tid = SUPPORT_TID; e.profil.email = s.session.user.email; e.ecole.logo = await api.logoUrl(e.ecole.logo_path); e.ecole.cachet = await api.logoUrl(e.ecole.cachet_path); e.niveau = "OWNER"; return e; }
-      const e = await rpc("get_mon_etat"); if (e.profil) { e.profil.email = s.session.user.email; cache.tid = e.ecole.id; e.ecole.logo = await api.logoUrl(e.ecole.logo_path); e.ecole.cachet = await api.logoUrl(e.ecole.cachet_path); try { Object.assign(e.ecole, (await rpc("reglages_pedagogiques")) || {}); } catch (x) { /* partie 11 non installée : valeurs par défaut */ } }
+      const e = await rpc("get_mon_etat");
+      if (e.profil) { e.profil.email = s.session.user.email; cache.tid = e.ecole.id;
+        const [lg, ct, rg] = await Promise.all([api.logoUrl(e.ecole.logo_path), api.logoUrl(e.ecole.cachet_path), rpc("reglages_pedagogiques").catch(() => null)]);   // en parallèle
+        e.ecole.logo = lg; e.ecole.cachet = ct; if (rg) Object.assign(e.ecole, rg); }
       if (e.super_admin) { e.niveau = (await rpc("is_super_admin", { p_min: "OWNER" })) ? "OWNER" : "SUPPORT"; } return e;
     },
     async permissions(role) { return ok(await sb.from("role_permissions").select("*").eq("role", role)); },
@@ -1430,7 +1456,7 @@ const Supa = (() => {
       const r = ok(await sb.from("cycle_data").update({ payload }).eq("tenant_id", cache.tid).eq("cycle", cycle).eq("collection", coll).eq("version", version).select("version"));
       if (!r.length) throw E("CONFLIT_VERSION"); return r[0].version;
     },
-    async mesPermissions() { return (SUPPORT_TID ? await rpc("support_permissions") : await rpc("mes_permissions")) || {}; },
+    async mesPermissions() { if (C_PERM && Date.now() - C_PERM.t < TTL_ETAT && C_PERM.sup === SUPPORT_TID) return C_PERM.v; const v = (SUPPORT_TID ? await rpc("support_permissions") : await rpc("mes_permissions")) || {}; C_PERM = { t: Date.now(), v, sup: SUPPORT_TID }; return v; },
     async team() { return rpc("mon_equipe"); },
     async invite(b) { return fn("invite-staff", b); },
     async updateMember(id, roleId, actif) { return rpc("maj_membre_v2", { p_user: id, p_role_id: roleId || null, p_actif: actif }); },
@@ -1492,7 +1518,7 @@ const Supa = (() => {
       sb.auth.getSession().then(({ data }) => { if (stop || !data.session) return; ch = sb.channel("notif-" + data.session.user.id).on("postgres_changes", { event: "INSERT", schema: "public", table: "notifications_internes", filter: "user_id=eq." + data.session.user.id }, () => cb()).subscribe(); });
       return () => { stop = true; if (ch) sb.removeChannel(ch); };
     },
-    async logoUrl(path) { if (!path) return null; const r = await sb.storage.from("logos-ecoles").createSignedUrl(path, 3600); return r.error ? null : r.data.signedUrl; },
+    async logoUrl(path) { if (!path) return null; const u = URLS[path]; if (u && Date.now() - u.t < 3000000) return u.v; const r = await sb.storage.from("logos-ecoles").createSignedUrl(path, 3600); const v = r.error ? null : r.data.signedUrl; if (v) URLS[path] = { t: Date.now(), v }; return v; },
     async checkout({ cycles, periode, promo }) { return fn("create-fedapay-checkout", { cycles, periode, code_promo: promo || null }); },
     async myPayments() { return ok(await sb.from("abonnements").select("*").order("created_at", { ascending: false })); },
 
@@ -1562,7 +1588,7 @@ function shell({ title, nav, active, content, bands = "", who, sub, apps = false
   initBell();
 }
 ACT.burger = () => { const s = $("#side"); s.classList.toggle("open"); let sc = $(".scrim"); if (s.classList.contains("open") && !sc) { sc = document.createElement("div"); sc.className = "scrim"; sc.onclick = ACT.burger; document.body.append(sc); } else if (sc && !s.classList.contains("open")) sc.remove(); };
-ACT.logout = async () => { await API.logout(); ST.user = null; go("/"); toast("Vous êtes déconnecté"); };
+ACT.logout = async () => { await API.logout(); try { sessionStorage.removeItem("gs_last_activity"); } catch (_) {} ST.user = null; go("/"); toast("Vous êtes déconnecté"); };
 const bandHTML = (cls, inner, btn) => `<div class="band ${cls}">${inner}<span class="sp"></span>${btn || ""}</div>`;
 
 function supportBand(e) {
@@ -1651,7 +1677,7 @@ async function route() {
   const my = ++routing; $$(".scrim").forEach((x) => x.remove());
   const path = (location.hash.replace(/^#/, "") || "/").split("?")[0];
   try {
-    ST.cfg = await API.getConfig(); ST.etat = await API.etat(); ST.perms = ST.etat.profil ? await API.mesPermissions() : {}; applyCycleLabels(ST.etat); if (ST.etat.ecole) majReglagesPeda(ST.etat);
+    [ST.cfg, ST.etat] = await Promise.all([API.getConfig(), API.etat()]); ST.perms = ST.etat.profil ? await API.mesPermissions() : {}; applyCycleLabels(ST.etat); if (ST.etat.ecole) majReglagesPeda(ST.etat);
     if (my !== routing) return;
     const e = ST.etat, zone = path.startsWith("/admin") ? "admin" : path.startsWith("/app") ? "app" : "pub";
     if (zone !== "pub" && !e.connecte) return go("/connexion");
@@ -1669,10 +1695,33 @@ async function route() {
   renderDev();
 }
 
+const LIEN_AUTH = (() => { const h = location.hash || ""; const t = /[#&]type=(recovery|invite|signup)/.exec(h); const err = /[#&]error(_code)?=/.test(h) && /otp_expired|access_denied|expired/i.test(h); return { definir: !!t && /recovery|invite/.test(t[1]), expire: err }; })();   // lien reçu par e-mail (invitation / réinitialisation)
 async function boot() {
   API = CONFIG.SUPABASE_URL && CONFIG.SUPABASE_ANON_KEY ? Supa : Sim;
   try { await API.init(); } catch (e) { app().innerHTML = `<div class="auth"><div class="card box"><h3>Initialisation impossible</h3><p>${esc(e.message)}</p></div></div>`; return; }
-  ST.user = await API.restore(); window.__ready = true; route();
+  ST.user = await API.restore();
+  if (API === Supa) { if (ST.user && await inactiviteDepassee()) { try { await API.logout(); } catch (_) {} ST.user = null; setTimeout(() => toast("Session fermée après " + (INACTIVITE_MS / 3600000) + " h d'inactivité. Reconnectez-vous.", "bad"), 400); } surveillerInactivite(); }
+  if (LIEN_AUTH.definir && ST.user) { history.replaceState(null, "", location.pathname + "#/nouveau-mot-de-passe"); }
+  else if (LIEN_AUTH.expire) { history.replaceState(null, "", location.pathname + "#/connexion"); setTimeout(() => toast("Ce lien a expiré ou a déjà été utilisé. Demandez un nouveau lien (« Mot de passe oublié ? »).", "bad"), 500); }
+  window.__ready = true; route();
+}
+
+/* ---------- Déconnexion automatique après inactivité (4 h) ---------- */
+const INACTIVITE_MS = 4 * 3600 * 1000, K_ACT = "gs_last_activity";
+const derniereActivite = () => { try { return +sessionStorage.getItem(K_ACT) || 0; } catch (_) { return 0; } };
+const marquerActivite = () => { try { sessionStorage.setItem(K_ACT, String(Date.now())); } catch (_) { /* stockage indisponible */ } };
+async function inactiviteDepassee() { const l = derniereActivite(); return !!l && Date.now() - l > INACTIVITE_MS; }
+function surveillerInactivite() {
+  let dernier = 0; const bump = () => { const t = Date.now(); if (t - dernier > 15000) { dernier = t; marquerActivite(); } };
+  ["click", "keydown", "touchstart", "scroll", "mousemove"].forEach((ev) => window.addEventListener(ev, bump, { passive: true, capture: true }));
+  if (ST.user && !derniereActivite()) marquerActivite();
+  const verif = async () => {
+    if (!ST.user || !(await inactiviteDepassee())) return;
+    try { await API.logout(); } catch (_) { /* hors ligne : la session locale est quand même effacée */ }
+    ST.user = null; try { sessionStorage.removeItem(K_ACT); } catch (_) {}
+    go("/connexion"); toast("Session fermée après " + (INACTIVITE_MS / 3600000) + " h d'inactivité. Reconnectez-vous.", "bad");
+  };
+  setInterval(verif, 60000); document.addEventListener("visibilitychange", () => { if (!document.hidden) verif(); });
 }
 
 ACT.theme = () => {
@@ -1680,11 +1729,27 @@ ACT.theme = () => {
   document.documentElement.setAttribute("data-theme", n); try { localStorage.setItem("gs_theme", n); } catch (e) { /* stockage indisponible */ }
   const m = document.querySelector("meta[name=theme-color]"); if (m) m.setAttribute("content", n === "dark" ? "#0a0a0b" : "#F8F9FA");
 };
+
+/* ---------- Œil « afficher / masquer » sur tous les champs mot de passe ---------- */
+(function () {
+  const OEIL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+  const BARRE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18M10.6 5.1A10 10 0 0112 5c6 0 10 7 10 7a17 17 0 01-3.2 4M6.5 6.6A17 17 0 002 12s4 7 10 7a9.8 9.8 0 004.1-.9M9.9 9.9a3 3 0 004.2 4.2"/></svg>';
+  function equiper(inp) {
+    if (inp.dataset.pw || inp.type !== "password") return; inp.dataset.pw = "1";
+    const w = document.createElement("span"); w.className = "pwwrap"; inp.parentNode.insertBefore(w, inp); w.appendChild(inp);
+    const b = document.createElement("button"); b.type = "button"; b.className = "pweye"; b.setAttribute("aria-label", "Afficher le mot de passe"); b.title = "Afficher le mot de passe"; b.innerHTML = OEIL;
+    b.addEventListener("click", () => { const voir = inp.type === "password"; inp.type = voir ? "text" : "password"; b.innerHTML = voir ? BARRE : OEIL; const l = voir ? "Masquer le mot de passe" : "Afficher le mot de passe"; b.setAttribute("aria-label", l); b.title = l; inp.focus({ preventScroll: true }); });
+    w.appendChild(b);
+  }
+  const balayer = (r) => (r || document).querySelectorAll && (r || document).querySelectorAll('input[type="password"]:not([data-pw])').forEach(equiper);
+  let t = 0; new MutationObserver(() => { if (t) return; t = requestAnimationFrame(() => { t = 0; balayer(document); }); }).observe(document.documentElement, { childList: true, subtree: true });
+  document.addEventListener("DOMContentLoaded", () => balayer(document));
+})();
 /* ======================================================================
    PARTIE A — Portail public : accueil, inscription, connexion
    ====================================================================== */
 const pubTop = (e) => `<header class="pub-top"><div class="in"><a class="logo" href="#/"><i>${CONFIG.BRAND.court}</i>${esc(CONFIG.BRAND.nom)}</a>
-  <nav>${themeBtnHTML()}<a class="l" href="#/#tarifs" data-act="scroll" data-to="tarifs">Tarifs</a>${e && e.connecte ? `<a class="btn sm" href="#${e.super_admin && !e.profil ? "/admin" : "/app"}">Mon espace</a>` : `<a class="l" href="#/connexion">Connexion</a><a class="btn sm" href="#/inscription">Inscrire mon école</a>`}</nav></div></header>`;
+  <nav>${themeBtnHTML()}${CONFIG.SITE_URL ? `<a class="l" href="${esc(CONFIG.SITE_URL)}" rel="noopener">Site web</a>` : ""}<a class="l" href="#/#tarifs" data-act="scroll" data-to="tarifs">Tarifs</a>${e && e.connecte ? `<a class="btn sm" href="#${e.super_admin && !e.profil ? "/admin" : "/app"}">Mon espace</a>` : `<a class="l" href="#/connexion">Connexion</a><a class="btn sm" href="#/inscription">Inscrire mon école</a>`}</nav></div></header>`;
 ACT.scroll = (el) => { const t = document.getElementById(el.dataset.to); if (t) t.scrollIntoView({ behavior: "smooth" }); };
 const pubBands = (e) => (e.banniere && e.banniere.texte ? bandHTML("annonce", `${ic("bell")} <span>${esc(e.banniere.texte)}</span>`) : "") + (e.maintenance ? bandHTML("maint", `${ic("alert")} <span>${esc(e.maintenance_message)}</span>`) : "");
 
@@ -1692,7 +1757,7 @@ const pubBands = (e) => (e.banniere && e.banniere.texte ? bandHTML("annonce", `$
 let HOME_PER = "ANNUEL";
 addRoute("pub", /^\/$/, async (m, e) => {
   const c = ST.cfg, essai = c.essai_actif ? `${c.essai_duree_jours} jours d'essai gratuit` : "Abonnement sans engagement";
-  const feats = [["school", "Fondamental & Lycée", "1re à 9e année avec DEF ; 10e, 11e et Terminale par séries avec coefficients et Baccalauréat."], ["chart", "Pilotage consolidé", "Effectifs et recettes des deux cycles réunis pour la Direction Générale."],
+  const feats = [["school", "Tous les cycles", "Petite enfance (crèche et jardin), Fondamental avec DEF, Lycée par séries avec Baccalauréat, Technique et Professionnel."], ["chart", "Pilotage consolidé", "Effectifs et recettes des deux cycles réunis pour la Direction Générale."],
     ["shield", "Sécurité par rôles", "Directeur, comptable, censeur, enseignant : chacun ne voit que ce qui le concerne."], ["card", "Paiement local", "Mobile Money et carte via FedaPay, en FCFA, avec reçu A4 imprimable."],
     ["archive", "Sauvegardes & corbeille", "Enregistrement continu, 15 versions internes, suppression réversible."], ["globe", "Multi-pays", "Espace OHADA et au-delà : pays, indicatifs et devises d'affichage."]];
   const tarifsHTML = () => { const k = { MENSUEL: "prix_mensuel", TRIMESTRIEL: "prix_trimestriel", ANNUEL: "prix_annuel" }[HOME_PER]; const u = { MENSUEL: "mois", TRIMESTRIEL: "trimestre", ANNUEL: "an" }[HOME_PER];
@@ -1701,14 +1766,14 @@ addRoute("pub", /^\/$/, async (m, e) => {
       <a class="btn full" style="margin-top:16px" href="#/inscription">${c.essai_actif ? "Essayer gratuitement" : "Souscrire"}</a></div>`).join("") + c.tarifs.filter((t) => !t.commandable).map((t) => `<div class="pc" style="opacity:.6"><h3>${esc(t.libelle)}</h3><span class="tag">Bientôt disponible</span></div>`).join(""); };
   app().innerHTML = `${pubBands(e)}${pubTop(e)}
   <section class="hero"><div class="in"><span class="tag">${esc(essai)}</span><h1 style="margin-top:14px">La gestion de votre école, <em>élevée au rang d'excellence</em>.</h1>
-    <p>Inscriptions, notes, bulletins, finances, équipe et abonnement : une plateforme sécurisée pour le Fondamental et le Lycée, pensée pour le Mali et l'espace OHADA.</p>
+    <p>Inscriptions, notes, bulletins, finances, équipe et abonnement : une plateforme sécurisée pour la petite enfance, le Fondamental, le Lycée et le Technique, pensée pour le Mali et l'espace OHADA.</p>
     <div class="cta"><a class="btn lg" href="#/inscription">${ic("play")} ${c.essai_actif ? `Démarrer l'essai de ${c.essai_duree_jours} jours` : "Inscrire mon école"}</a><a class="btn lg ghost" href="#/connexion">J'ai déjà un compte</a></div></div></section>
   <section class="sec"><div class="in"><h2>Tout pour piloter un établissement</h2><div class="sub">Des fonctionnalités sérieuses, une interface sobre.</div><div class="feat">${feats.map(([i, t, d]) => `<div class="card">${ic(i)}<h3>${t}</h3><p class="mut" style="margin:0">${d}</p></div>`).join("")}</div></div></section>
-  <section class="sec dark" id="tarifs"><div class="in"><h2>Tarifs clairs, en FCFA</h2><div class="sub">Choisissez vos cycles ; le pack Complexe réunit Fondamental et Lycée.</div>
+  <section class="sec dark" id="tarifs"><div class="in"><h2>Tarifs clairs, en FCFA</h2><div class="sub">Choisissez vos cycles ; les packs réunissent plusieurs cycles à prix réduit.</div>
     <div class="seg" id="seg" style="margin-bottom:22px">${["MENSUEL", "TRIMESTRIEL", "ANNUEL"].map((p) => `<button data-act="home-per" data-p="${p}" class="${HOME_PER === p ? "on" : ""}">${PER_LIB[p]}</button>`).join("")}</div>
     <div class="price-cards" id="pcards">${tarifsHTML()}</div></div></section>
   <section class="sec"><div class="in c"><h2>Prêt à commencer ?</h2><p class="mut">${c.essai_actif ? `${c.essai_duree_jours} jours offerts, sans carte bancaire.` : "Souscrivez en quelques minutes."}</p><a class="btn lg" href="#/inscription">Créer le compte de mon école</a></div></section>
-  <footer class="foot">© ${NOW().getFullYear()} ${esc(CONFIG.BRAND.nom)} — ${esc(CONFIG.BRAND.adresse)} · <a href="#/cgu">Conditions d'utilisation</a> · <a href="#/confidentialite">Confidentialité</a></footer>`;
+  <footer class="foot">© ${NOW().getFullYear()} ${esc(CONFIG.BRAND.nom)} — ${esc(CONFIG.BRAND.adresse)} · <a href="#/cgu">Conditions d'utilisation</a> · <a href="#/confidentialite">Confidentialité</a> · <a href="#/installer">Installer l\'application</a>${CONFIG.SITE_URL ? ` · <a href="${esc(CONFIG.SITE_URL)}" rel="noopener">Site web</a>` : ""}</footer>`;
   ACT["home-per"] = (el) => { HOME_PER = el.dataset.p; $$("#seg button").forEach((b) => b.classList.toggle("on", b.dataset.p === HOME_PER)); $("#pcards").innerHTML = tarifsHTML(); };
 });
 
@@ -1802,13 +1867,45 @@ addRoute("pub", /^\/connexion$/, async (m, e) => {
     <div class="err" id="lerr" style="color:var(--bad);font-weight:600;margin-bottom:8px"></div><button class="btn full lg" type="submit">Se connecter</button></form>
     ${API.mode === "supabase" ? `<p class="c sm" style="margin-bottom:0"><a href="#" data-act="forgot">Mot de passe oublié ?</a></p>` : ""}</div>
     ${demo.length ? `<div class="card"><h3 style="font-size:16px">${ic("flask")} Comptes de démonstration</h3><p class="mut sm" style="margin-top:0">Cliquez pour vous connecter instantanément (mode simulation).</p><div style="display:grid;gap:6px">${demo.map(([em, pw, lab], i) => `<button class="btn line sm" style="justify-content:space-between" data-act="demo-login" data-i="${i}"><span>${esc(lab)}</span><span class="mut">${esc(em)}</span></button>`).join("")}</div></div>` : ""}
-    <p class="c mut sm">Pas encore de compte ? <a href="#/inscription">Inscrire mon école</a></p></div></div>`;
+    <p class="c mut sm">Pas encore de compte ? <a href="#/inscription">Inscrire mon école</a><br><a href="#/installer">${ic("download", 14)} Installer l\'application</a></p></div></div>`;
   const doLogin = async (em, pw) => { const er = $("#lerr"); er.textContent = ""; try { ST.user = await API.login(em, pw); const s = await API.etat(); go(s.super_admin && !s.profil ? "/admin" : "/app"); } catch (x) { er.textContent = errMsg(x); } };
   $("#lf").addEventListener("submit", (ev) => { ev.preventDefault(); doLogin(ev.target.email.value, ev.target.pw.value); });
   ACT["demo-login"] = (el) => { const [em, pw] = demo[Number(el.dataset.i)]; return doLogin(em, pw); };
   ACT.forgot = async () => { const em = $("#lf").email.value.trim(); if (!emailOk(em)) return toast("Saisissez d'abord votre e-mail", "bad"); await API.resetPassword(em); toast("Si ce compte existe, un e-mail de réinitialisation vient d'être envoyé.", "ok"); };
 });
 
+
+/* ---------- Installer l'application (PWA : installation réelle sur téléphone, tablette ou ordinateur) ---------- */
+addRoute("pub", /^\/installer$/, async (m, e) => {
+  const dejaInstallee = () => window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+  const ua = navigator.userAgent, ios = /iphone|ipad|ipod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1), android = /android/i.test(ua);
+  const nav = /edg\//i.test(ua) ? "Edge" : /firefox|fxios/i.test(ua) ? "Firefox" : /crios|chrome/i.test(ua) ? "Chrome" : /safari/i.test(ua) ? "Safari" : "votre navigateur";
+  const rendre = () => {
+    let corps;
+    if (dejaInstallee()) corps = `<div class="welcome"><span class="wk">${ic("check", 20)}</span><div><b>L'application est déjà installée</b><p>Vous l'utilisez en ce moment depuis votre écran d'accueil.</p></div></div><a class="btn full lg" href="#/app">Ouvrir l'application</a>`;
+    else if (PWA_EVT) corps = `<button class="btn full lg" id="pwaGo" data-act="pwa-install">${ic("download")} Installer l'application maintenant</button><p class="mut sm c" style="margin-top:10px">L'installation prend quelques secondes et ne consomme presque pas d'espace.</p>`;
+    else if (ios) corps = `<ol class="sm" style="line-height:1.8;padding-left:20px;margin:0"><li>Ouvrez cette page dans <b>Safari</b> (pas dans un autre navigateur).</li><li>Touchez le bouton <b>Partager</b> (carré avec une flèche vers le haut).</li><li>Choisissez <b>« Sur l'écran d'accueil »</b>.</li><li>Touchez <b>Ajouter</b> : l'icône GestSchool Pro apparaît sur votre téléphone.</li></ol>`;
+    else corps = `<p class="sm" style="margin-top:0">${android ? "Ouvrez le menu <b>⋮</b> de " + esc(nav) + " puis choisissez <b>« Installer l'application »</b> (ou « Ajouter à l'écran d'accueil »)." : "Dans la barre d'adresse de " + esc(nav) + ", cliquez sur l'icône <b>Installer</b> (écran avec une flèche) à droite de l'adresse, ou ouvrez le menu puis <b>« Installer GestSchool Pro »</b>."}</p><p class="mut sm">Si l'option n'apparaît pas, ouvrez l'adresse dans <b>Chrome</b> ou <b>Edge</b>${ios ? "" : " (Firefox sur ordinateur ne permet pas l'installation)"}.</p>`;
+    app().innerHTML = `${pubTop(e)}<div class="auth"><div class="box"><div class="card"><div style="text-align:center;margin-bottom:10px"><img src="icons/icon-192.png" alt="" width="84" height="84" style="border-radius:20px"></div><h3 style="text-align:center">Installer ${esc(CONFIG.BRAND.nom)}</h3><p class="mut sm c" style="margin-top:0">Accédez à votre école en un geste depuis l'écran d'accueil, plein écran, avec démarrage rapide.</p>${corps}<p class="c mut sm" style="margin-bottom:0;margin-top:14px"><a href="#/connexion">Se connecter</a></p></div></div></div>`;
+  };
+  rendre(); if (!PWA_EVT && !dejaInstallee()) setTimeout(() => { if (PWA_EVT && location.hash === "#/installer") rendre(); }, 1500);   // l'événement d'installation peut arriver juste après le chargement
+  window.addEventListener("appinstalled", () => { if (location.hash === "#/installer") rendre(); }, { once: true });
+});
+
+/* ---------- Définir son mot de passe (lien d'invitation ou de réinitialisation reçu par e-mail) ---------- */
+addRoute("pub", /^\/nouveau-mot-de-passe$/, async (m, e) => {
+  if (!e.connecte) return go("/connexion");
+  app().innerHTML = `${pubTop(e)}<div class="auth"><div class="box"><div class="card"><h3>Choisissez votre mot de passe</h3><p class="mut sm" style="margin-top:0">Ce mot de passe vous servira à vous connecter à ${esc(CONFIG.BRAND.nom)}.</p>
+    <form id="npf" novalidate><div class="f"><label>Nouveau mot de passe</label><input name="p1" type="password" autocomplete="new-password" maxlength="72" required><div class="hint">10 caractères min., avec majuscules, minuscules et chiffres.</div></div>
+    <div class="f"><label>Confirmer le mot de passe</label><input name="p2" type="password" autocomplete="new-password" maxlength="72" required></div>
+    <div class="err" id="nperr" style="color:var(--bad);font-weight:600;margin-bottom:8px"></div><button class="btn full lg" type="submit">Enregistrer et continuer</button></form></div></div></div>`;
+  $("#npf").addEventListener("submit", async (ev) => {
+    ev.preventDefault(); const er = $("#nperr"); er.textContent = ""; const p1 = ev.target.p1.value, p2 = ev.target.p2.value;
+    if (pwFaible(p1)) { er.textContent = "10 caractères min., avec majuscules, minuscules et chiffres."; return; }
+    if (p1 !== p2) { er.textContent = "Les mots de passe ne correspondent pas."; return; }
+    try { await API.definirMotDePasse(p1); const s = await API.etat(); toast("Mot de passe enregistré", "ok"); go(s.super_admin && !s.profil ? "/admin" : "/app"); } catch (x) { er.textContent = errMsg(x); }
+  });
+});
 
 /* ---------- Lot 4 : vérification en deux étapes (code à 6 chiffres envoyé par e-mail) ---------- */
 const deviceId = () => { try { let d = localStorage.getItem("gs_device"); if (!d) { d = (crypto.randomUUID ? crypto.randomUUID() : uid() + uid()); localStorage.setItem("gs_device", d); } return d; } catch (_) { return "anonyme"; } };
@@ -2320,7 +2417,7 @@ async function refreshBell(silencieux) {
 function initBell() {
   if (BELL.off) { BELL.off(); BELL.off = null; } clearInterval(BELL.timer);
   if (!$("#bcnt")) return;
-  BELL.off = API.notifsAbonner(() => refreshBell()); BELL.timer = setInterval(() => refreshBell(), 30000); refreshBell(true);
+  BELL.off = API.notifsAbonner(() => refreshBell()); BELL.timer = setInterval(() => refreshBell(), 120000); refreshBell(true);
 }
 ACT.bell = () => { const p = $("#bpanel"); if (!p) return; p.hidden = !p.hidden; if (!p.hidden) paintBell(); };
 ACT["bell-all"] = async () => { await API.notifsLues(null); await refreshBell(true); };
