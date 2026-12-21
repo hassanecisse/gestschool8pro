@@ -54,7 +54,7 @@ git branch -M main && git remote add origin https://github.com/<vous>/gestschool
 
 ## 3. Vercel
 1. *Add New → Project* → importez le dépôt GitHub. Framework : **Other** (vercel.json fournit build et dossier de sortie).
-2. *Environment Variables* : `SUPABASE_URL` et `SUPABASE_ANON_KEY` (clé **anon** uniquement — le build refuse la clé service_role).
+2. *Environment Variables* : `SUPABASE_URL` et `SUPABASE_ANON_KEY` (clé **anon** uniquement — le build refuse la clé service_role). Facultatif : `SITE_URL` = adresse de votre site vitrine (ex. `https://votre-site.vercel.app`) ; l'application affichera alors un lien « Site web ».
 3. Deploy. Copiez l'adresse obtenue dans Supabase (Site URL, `APP_URL`, `ALLOWED_ORIGINS`) puis redéployez les fonctions si vous avez changé les secrets.
 4. (Optionnel) domaine personnalisé : Vercel → Domains, puis mettez à jour les mêmes réglages.
 
@@ -87,3 +87,32 @@ SQL Editor → exécuter `supabase/secours.sql`. En espace Super-Admin, le bande
 
 ## 6. Mise à jour future : cycle Universitaire / Supérieur
 Le type `UNIV` existe déjà dans la base (énumération `cycle_code`) et dans les tarifs (non commandable, « Bientôt disponible »). Son activation ultérieure se fera par une nouvelle migration sans toucher aux données existantes.
+
+
+## Interconnexion site vitrine ⇄ application
+- **Site → application** : les boutons « Connexion » et « Essai gratuit / Souscrire » du site ouvrent `#/connexion` et `#/inscription` de l'application (réglage `appUrl` dans `SITE_CONFIG`).
+- **Application → site** : variable Vercel `SITE_URL` (voir ci-dessus), puis redéployer.
+- **Tarifs et durée d'essai en direct** : le site lit `config.js` de l'application puis la fonction publique `get_public_config`. Les prix modifiés dans l'espace Super-Admin apparaissent sur le site sans le toucher ; si l'application est injoignable, le site affiche ses valeurs de secours.
+- **CGU et confidentialité** : les liens du pied de page du site ouvrent les pages de l'application (texte unique). Seules les mentions légales restent propres au site.
+- Aucune clé secrète n'est copiée dans le site : il n'utilise que la clé publique déjà exposée par l'application.
+
+
+## 7. Dépannage — « Failed to fetch » à l'envoi d'e-mail ou à la création d'un compte
+Ces actions passent par les **Fonctions Edge** Supabase. « Failed to fetch » signifie que le navigateur n'a obtenu aucune réponse exploitable. Vérifiez dans l'ordre :
+1. **Fonctions déployées** : Supabase → *Edge Functions*. Les 16 fonctions de `supabase/functions/` doivent être listées (`supabase functions deploy`, ou création une à une dans le tableau de bord). Une fonction absente donne exactement cette erreur.
+2. **« Verify JWT » désactivé** sur chaque fonction (*Edge Functions → fonction → Details → Verify JWT = Off*). Avec la nouvelle clé publique (`sb_publishable_…`), laisser « Verify JWT » activé fait rejeter l'appel. Le fichier `config.toml` le désactive automatiquement avec la commande `supabase functions deploy` ; depuis le tableau de bord, désactivez-le à la main (ou ajoutez `--no-verify-jwt`).
+3. **Secret `APP_URL`** (*Edge Functions → Secrets*) = adresse exacte de l'application, ex. `https://gestschoolpro-six.vercel.app` (sans `/` final). Si vous utilisez aussi un domaine personnalisé, ajoutez-le dans `ALLOWED_ORIGINS`, séparé par une virgule. Après toute modification, **redéployez** les fonctions.
+4. **Secrets e-mail** : `GMAIL_USER`, `GMAIL_APP_PASSWORD` (mot de passe d'application Google de 16 caractères, validation en deux étapes activée sur le compte Gmail), `MAIL_FROM`, `OTP_SECRET`, `CRON_SECRET`, `PAY_KEY_SECRET`.
+5. **Journaux** : *Edge Functions → fonction → Logs* indique la cause exacte (secret manquant, refus Gmail…).
+
+Liens reçus par e-mail (invitation, mot de passe oublié) : ils ouvrent l'application sur un écran « Choisissez votre mot de passe ». Dans Supabase → *Authentication → URL Configuration*, mettez l'adresse de l'application dans **Site URL** et dans **Redirect URLs** (`https://votre-app.vercel.app/**`).
+
+## 8. Sessions
+- La session reste ouverte tant que l'onglet ou l'application reste ouvert (rechargement possible). **Fermer l'onglet / l'application = déconnexion.**
+- Déconnexion automatique après **4 heures d'inactivité** (constante `INACTIVITE_MS` dans `frontend/src/40_core.js`).
+
+## 9. Installer l'application (téléchargement réel)
+GestSchool Pro est une application installable (PWA) : icône sur l'écran d'accueil, plein écran, démarrage rapide.
+- Page dédiée : `https://VOTRE-APP/#/installer` (liens aussi sur la page de connexion et en bas de la page d'accueil). Le site vitrine affiche une barre « Installez GestSchool Pro » et un bouton « Télécharger l'application » qui y mènent.
+- Android / ordinateur (Chrome, Edge) : bouton « Installer l'application maintenant » (installation native). iPhone / iPad : étapes Safari « Partager → Sur l'écran d'accueil » affichées automatiquement.
+- Nécessite HTTPS (Vercel le fournit). Aucun fichier à héberger en plus.
