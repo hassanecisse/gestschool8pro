@@ -182,6 +182,13 @@ table.t tr:hover td{background:#fdfbf4}
 .topbar h2{min-width:0;overflow:hidden;text-overflow:ellipsis}.pub-top .logo{flex-shrink:0}
 html,body{max-width:100%;overflow-x:hidden}
 @media(max-width:600px){.hbar{gap:8px}.hbar .logo{font-size:16px}.hme{max-width:38vw}.hme b{font-size:13px}.pub-top .in{padding:10px 12px;gap:8px}.pub-top nav{gap:4px}.pub-top nav a.l{padding:6px 6px;font-size:13px}}
+/* Verrouillage de l'écran */
+#lockov{position:fixed;inset:0;z-index:99999;display:grid;place-items:center;padding:16px;background:rgba(24,18,6,.78);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)}
+#lockov .lk-box{width:100%;max-width:380px;background:var(--card,#fff);color:var(--tx,#1d1a12);border:1px solid var(--bd,#e5dcc3);border-radius:20px;padding:26px 22px;box-shadow:0 24px 70px rgba(0,0,0,.5);text-align:center}
+#lockov .lk-ic{width:62px;height:62px;border-radius:50%;margin:0 auto 10px;display:grid;place-items:center;background:linear-gradient(135deg,#E8C766,#B8892A);color:#2b2108}
+#lockov h2{margin:4px 0 6px;font-size:1.3rem}#lockov .lk-who{margin:0 0 14px;font-size:.92rem;overflow-wrap:anywhere}#lockov .lk-who span{color:var(--mut,#7a705a);font-size:.82rem}
+#lockov .f{text-align:left;margin-bottom:8px}#lockov .lk-err{min-height:20px;color:var(--bad,#b3261e);font-weight:600;font-size:.85rem;margin-bottom:8px}
+#lockov .btn.ghost{margin-top:10px}#lockov .lk-out{display:inline-block;margin-top:14px;font-size:.85rem;color:var(--mut,#7a705a)}
 /* Œil « afficher le mot de passe » */
 .pwwrap{position:relative;display:block}.pwwrap>input{padding-right:46px!important}
 .pweye{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:34px;height:34px;display:inline-flex;align-items:center;justify-content:center;border:0;background:transparent;color:var(--mut,#6c757d);border-radius:8px;cursor:pointer;padding:0}
@@ -550,7 +557,7 @@ const Sim = (() => {
   async function seed() {
     const R = REF(), n = new Date();
     S = { v: 3, roles: [], rperms: [], uperms: [], regles: [], verrous: [], approb: [], anomalies: [], nint: [], offsetMs: 0, session: null, ...R, seq: 1,
-      settings: { otp_obligatoire: false, otp_validite_minutes: 10, inscription_ouverte: true, essai_actif: true, essai_duree_jours: 14, alerte_seuil_1: 7, alerte_seuil_2: 2, delai_grace_jours: 0, mode_maintenance: false, maintenance_message: "Maintenance en cours, merci de revenir dans quelques instants.", banniere_active: false, banniere_texte: "", banniere_type: "info", devise_facturation: "XOF" },
+      settings: { otp_obligatoire: false, otp_validite_minutes: 10, inscription_ouverte: true, essai_actif: true, essai_duree_jours: 14, session_max_heures: 24, alerte_seuil_1: 7, alerte_seuil_2: 2, delai_grace_jours: 0, mode_maintenance: false, maintenance_message: "Maintenance en cours, merci de revenir dans quelques instants.", banniere_active: false, banniere_texte: "", banniere_type: "info", devise_facturation: "XOF" },
       promos: [{ code: "BIENVENUE10", description: "10 % de remise de bienvenue", type: "POURCENTAGE", valeur: 10, debut: null, fin: null, max_utilisations: 100, nb_utilisations: 3, cycles_applicables: null, periodes_applicables: null, premier_achat_seulement: false, une_fois_par_ecole: true, est_actif: true },
         { code: "RENTREE20000", description: "20 000 FCFA offerts, premier achat", type: "MONTANT", valeur: 20000, debut: null, fin: null, max_utilisations: null, nb_utilisations: 0, cycles_applicables: null, periodes_applicables: ["ANNUEL"], premier_achat_seulement: true, une_fois_par_ecole: true, est_actif: true }],
       users: [], superAdmins: [], tenants: [], cycles: [], profiles: [], abos: [], notifs: [], audit: [], essais: {}, cycleData: {} };
@@ -882,16 +889,17 @@ const Sim = (() => {
     async login(email, pw) {
       const u = S.users.find((x) => x.email === String(email).trim().toLowerCase());
       if (!u || (await hash(pw, u.salt)) !== u.hash) throw E("IDENTIFIANTS_INVALIDES");
-      S.session = { user_id: u.id, email: u.email }; save(); return { id: u.id, email: u.email };
+      S.session = { user_id: u.id, email: u.email }; save(); try { sessionStorage.setItem("gs_session_start", String(Date.now())); } catch (_) {} return { id: u.id, email: u.email };
     },
-    async logout() { S.session = null; save(); },
+    async logout() { S.session = null; save(); try { sessionStorage.removeItem("gs_session_start"); } catch (_) {} },
+    async verifierMotDePasse(email, pw) { const u = S.users.find((x) => x.email === String(email).trim().toLowerCase()); return !!u && (await hash(pw, u.salt)) === u.hash; },
     async definirMotDePasse() { return true; },   // simulation : rien à enregistrer
     async restore() { return S.session ? { id: S.session.user_id, email: S.session.email } : null; },
 
     /* ----- Public ----- */
     async getConfig() {
       const s = S.settings;
-      return { inscription_ouverte: s.inscription_ouverte, essai_actif: s.essai_actif, essai_duree_jours: s.essai_duree_jours, mode_maintenance: s.mode_maintenance, maintenance_message: s.maintenance_message,
+      return { inscription_ouverte: s.inscription_ouverte, essai_actif: s.essai_actif, essai_duree_jours: s.essai_duree_jours, session_max_heures: s.session_max_heures, mode_maintenance: s.mode_maintenance, maintenance_message: s.maintenance_message,
         banniere: s.banniere_active ? { texte: s.banniere_texte, type: s.banniere_type } : null, devise_facturation: s.devise_facturation,
         pays: clone(S.pays.filter((p) => p.est_actif)), devises: clone(S.devises.filter((d) => d.est_actif)), tarifs: clone(S.tarifs.filter((t) => t.est_actif)) };
     },
@@ -1242,6 +1250,7 @@ const Sim = (() => {
     async adm_setSettings(patch) {
       needAdmin("OWNER"); const s = S.settings, p = { ...s, ...patch };
       if (!(p.essai_duree_jours >= 1 && p.essai_duree_jours <= 365)) throw E("DUREE_INVALIDE", "Durée d'essai : 1 à 365 jours");
+      if (!(p.session_max_heures >= 0 && p.session_max_heures <= 720)) throw E("DUREE_INVALIDE", "Durée de session : 0 à 720 heures (0 = illimitée)");
       if (!(p.alerte_seuil_1 > p.alerte_seuil_2 && p.alerte_seuil_2 > 0)) throw E("DUREE_INVALIDE", "Seuils d'alerte : le premier doit être supérieur au second");
       if (patch.otp_obligatoire && S.session) S.session.otp_ok = true;      // la session du propriétaire qui active reste valide
       Object.assign(s, p); audit(null, "ADMIN_PARAMETRES_MODIFIES", "saas_settings", 1, patch); save();
@@ -1417,9 +1426,13 @@ const Supa = (() => {
       sb = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true, storage: window.sessionStorage } }   /* session conservée tant que l'onglet / l'application reste ouvert ; fermer = déconnexion */);
     },
     seedAccounts: () => [], now: () => new Date(), offsetDays: () => 0,
-    async login(email, pw) { purge(); C_CFG = null; const { data, error } = await sb.auth.signInWithPassword({ email: email.trim(), password: pw }); if (error) throw E("IDENTIFIANTS_INVALIDES", error.message); return data.user; },
-    async logout() { purge(); C_CFG = null; SUPPORT_TID = null; try { sessionStorage.removeItem("gs_support"); } catch (_) {} await sb.auth.signOut(); cache = { tid: null }; },
+    async login(email, pw) { purge(); C_CFG = null; const { data, error } = await sb.auth.signInWithPassword({ email: email.trim(), password: pw }); if (error) throw E("IDENTIFIANTS_INVALIDES", error.message); try { sessionStorage.setItem("gs_session_start", String(Date.now())); } catch (_) {} return data.user; },
+    async logout() { purge(); C_CFG = null; SUPPORT_TID = null; try { sessionStorage.removeItem("gs_session_start"); } catch (_) {} try { sessionStorage.removeItem("gs_support"); } catch (_) {} await sb.auth.signOut(); cache = { tid: null }; },
     async restore() { const { data } = await sb.auth.getSession(); return data.session ? data.session.user : null; },
+    async verifierMotDePasse(email, pw) {   // client temporaire : ne touche pas à la session en cours
+      const c = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
+      const { error } = await c.auth.signInWithPassword({ email: String(email).trim(), password: pw }); return !error;
+    },
     async definirMotDePasse(pw) { const { error } = await sb.auth.updateUser({ password: pw }); if (error) throw E(/weak|short|pwned|least/i.test(error.message) ? "MOT_DE_PASSE_FAIBLE" : "ERREUR_SERVEUR", /same/i.test(error.message) ? "Choisissez un mot de passe différent de l'ancien." : error.message); },
     async resetPassword(email) { const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.href.split("#")[0] }); if (error) throw conv(error); },
 
@@ -1584,11 +1597,11 @@ function shell({ title, nav, active, content, bands = "", who, sub, apps = false
   app().innerHTML = `<div class="shell"><aside class="side" id="side"><div class="brand"><a class="logo" href="#/"><i>${CONFIG.BRAND.court}</i>${esc(CONFIG.BRAND.nom)}</a><small>${esc(sub || "")}</small></div>
     ${who.ecole ? `<div class="sch"><b>${esc(who.ecole)}</b><small>${esc(who.statut || "")}</small></div>` : ""}
     <nav>${items}</nav><div class="me"><b>${esc(who.nom)}</b><span>${esc(who.role)}</span><br><a href="#" data-act="logout" style="color:var(--g2)">${ic("logout")} Se déconnecter</a></div></aside>
-    <div class="main"><div id="bands">${bands}</div><div class="topbar"><button class="ib burger" data-act="burger" aria-label="Menu">${ic("menu")}</button>${apps ? `<a class="appsbtn" href="#/app">${ic("grid")}<span>Applications</span></a>` : ""}<h2>${crumb ? `<small class="crumb">${esc(crumb)}</small>` : ""}${esc(title)}</h2><span class="sp"></span>${themeBtnHTML()}${bellHTML()}<span class="mut sm hide-sm">${esc(who.nom)}</span></div><div class="content" id="content">${content}</div></div></div>`;
+    <div class="main"><div id="bands">${bands}</div><div class="topbar"><button class="ib burger" data-act="burger" aria-label="Menu">${ic("menu")}</button>${apps ? `<a class="appsbtn" href="#/app">${ic("grid")}<span>Applications</span></a>` : ""}<h2>${crumb ? `<small class="crumb">${esc(crumb)}</small>` : ""}${esc(title)}</h2><span class="sp"></span>${themeBtnHTML()}${bellHTML()}<a href="#" class="ib" data-act="verrou-menu" aria-label="Verrouiller l'écran" title="Verrouiller l'écran">${ic("lock")}</a><span class="mut sm hide-sm">${esc(who.nom)}</span></div><div class="content" id="content">${content}</div></div></div>`;
   initBell();
 }
 ACT.burger = () => { const s = $("#side"); s.classList.toggle("open"); let sc = $(".scrim"); if (s.classList.contains("open") && !sc) { sc = document.createElement("div"); sc.className = "scrim"; sc.onclick = ACT.burger; document.body.append(sc); } else if (sc && !s.classList.contains("open")) sc.remove(); };
-ACT.logout = async () => { await API.logout(); try { sessionStorage.removeItem("gs_last_activity"); } catch (_) {} ST.user = null; go("/"); toast("Vous êtes déconnecté"); };
+ACT.logout = async () => { await API.logout(); try { nettoyerVerrou(); } catch (_) {} ST.user = null; go("/"); toast("Vous êtes déconnecté"); };
 const bandHTML = (cls, inner, btn) => `<div class="band ${cls}">${inner}<span class="sp"></span>${btn || ""}</div>`;
 
 function supportBand(e) {
@@ -1700,35 +1713,11 @@ async function boot() {
   API = CONFIG.SUPABASE_URL && CONFIG.SUPABASE_ANON_KEY ? Supa : Sim;
   try { await API.init(); } catch (e) { app().innerHTML = `<div class="auth"><div class="card box"><h3>Initialisation impossible</h3><p>${esc(e.message)}</p></div></div>`; return; }
   ST.user = await API.restore();
-  if (API === Supa) { if (ST.user && await inactiviteDepassee()) { try { await API.logout(); } catch (_) {} ST.user = null; setTimeout(() => toast("Session fermée après " + (INACTIVITE_MS / 3600000) + " h d'inactivité. Reconnectez-vous.", "bad"), 400); } surveillerInactivite(); }
   if (LIEN_AUTH.definir && ST.user) { history.replaceState(null, "", location.pathname + "#/nouveau-mot-de-passe"); }
   else if (LIEN_AUTH.expire) { history.replaceState(null, "", location.pathname + "#/connexion"); setTimeout(() => toast("Ce lien a expiré ou a déjà été utilisé. Demandez un nouveau lien (« Mot de passe oublié ? »).", "bad"), 500); }
+  verrouillageInit();
   window.__ready = true; route();
 }
-
-/* ---------- Déconnexion automatique après inactivité (4 h) ---------- */
-const INACTIVITE_MS = 4 * 3600 * 1000, K_ACT = "gs_last_activity";
-const derniereActivite = () => { try { return +sessionStorage.getItem(K_ACT) || 0; } catch (_) { return 0; } };
-const marquerActivite = () => { try { sessionStorage.setItem(K_ACT, String(Date.now())); } catch (_) { /* stockage indisponible */ } };
-async function inactiviteDepassee() { const l = derniereActivite(); return !!l && Date.now() - l > INACTIVITE_MS; }
-function surveillerInactivite() {
-  let dernier = 0; const bump = () => { const t = Date.now(); if (t - dernier > 15000) { dernier = t; marquerActivite(); } };
-  ["click", "keydown", "touchstart", "scroll", "mousemove"].forEach((ev) => window.addEventListener(ev, bump, { passive: true, capture: true }));
-  if (ST.user && !derniereActivite()) marquerActivite();
-  const verif = async () => {
-    if (!ST.user || !(await inactiviteDepassee())) return;
-    try { await API.logout(); } catch (_) { /* hors ligne : la session locale est quand même effacée */ }
-    ST.user = null; try { sessionStorage.removeItem(K_ACT); } catch (_) {}
-    go("/connexion"); toast("Session fermée après " + (INACTIVITE_MS / 3600000) + " h d'inactivité. Reconnectez-vous.", "bad");
-  };
-  setInterval(verif, 60000); document.addEventListener("visibilitychange", () => { if (!document.hidden) verif(); });
-}
-
-ACT.theme = () => {
-  const n = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
-  document.documentElement.setAttribute("data-theme", n); try { localStorage.setItem("gs_theme", n); } catch (e) { /* stockage indisponible */ }
-  const m = document.querySelector("meta[name=theme-color]"); if (m) m.setAttribute("content", n === "dark" ? "#0a0a0b" : "#F8F9FA");
-};
 
 /* ---------- Œil « afficher / masquer » sur tous les champs mot de passe ---------- */
 (function () {
@@ -2031,7 +2020,7 @@ function homeShell(e, inner) {
   app().innerHTML = `<div class="home"><header class="hbar"><a class="logo" href="#/app"><i>${CONFIG.BRAND.court}</i>${esc(CONFIG.BRAND.nom)}</a><span class="sp"></span>
     <button class="btn ghost sm" id="pwaBtn" data-act="pwa-install" ${PWA_EVT || estIOS() ? "" : "hidden"}>${ic("download")} Installer</button>
     <div class="hme"><b>${esc(e.profil.nom_complet)}</b><span>${esc(ROLE_LIB[e.profil.role] || "")} · ${esc(e.ecole.nom_ecole)}</span></div>
-    ${themeBtnHTML()}${bellHTML()}<a href="#" class="ib out" data-act="logout" aria-label="Se déconnecter" title="Se déconnecter">${ic("logout")}</a></header>
+    ${themeBtnHTML()}${bellHTML()}<a href="#" class="ib" data-act="verrou-menu" aria-label="Verrouiller l'écran" title="Verrouiller l'écran">${ic("lock")}</a><a href="#" class="ib out" data-act="logout" aria-label="Se déconnecter" title="Se déconnecter">${ic("logout")}</a></header>
     <div id="bands">${bandsEcole(e)}</div><main class="hmain">${inner}</main></div>`;
   initBell();
 }
@@ -3838,6 +3827,118 @@ function peBlocPortail(d) {
     ${J.length ? J.slice(0, 7).map((j) => `<div style="padding:10px 0;border-top:1px solid var(--line)"><b>${esc(dt(j.date))}</b> <span class="mut sm">· repas : ${esc(j.repas || "—")}${j.sieste ? " · sieste " + esc(j.sieste) + " min" : ""} · humeur : ${esc(j.humeur || "—")} ${hum[j.humeur] || ""}${j.changes !== "" && j.changes != null ? " · changes : " + esc(j.changes) : ""}</span>${j.activites ? `<div class="sm">${esc(j.activites)}</div>` : ""}${j.message ? `<div class="sm" style="margin-top:4px;color:var(--gold-d,#8A5A1C)"><b>Message de l'équipe :</b> ${esc(j.message)}</div>` : ""}</div>`).join("") : `<p class="mut sm">Le journal de la journée apparaîtra ici dès que l'équipe l'aura rempli.</p>`}
     ${O.length ? `<h4 style="margin:16px 0 6px">Carnet d'évolution</h4>${O.map((o) => `<div class="sm" style="padding:6px 0;border-top:1px solid var(--line)"><b>${esc(o.domaine)}</b> — ${esc(o.niveau)}<br><span class="mut">${esc(o.commentaire || "")}</span></div>`).join("")}` : ""}</div>`;
 }
+/* ============================================================================
+   Verrouillage de l'écran (session conservée, contenu masqué)
+   - automatique après une période d'inactivité (5 / 10 / 15 / 30 min, 10 par défaut, réglable par appareil)
+   - manuel : bouton cadenas de l'en-tête
+   - déverrouillage : mot de passe du compte, ou empreinte / visage de l'appareil (WebAuthn) si activé
+   - 5 erreurs de suite = déconnexion
+   Valable pour tous les comptes (écoles, propriétaire, support). Remplace l'ancienne déconnexion après 4 h d'inactivité :
+   la session ne se ferme plus que par déconnexion volontaire ou fermeture de l'application / de l'onglet (session en sessionStorage).
+   ============================================================================ */
+const K_START = "gs_session_start", K_LOCK = "gs_locked", K_LOCK_MIN = "gs_lock_min", DUREES_LOCK = [5, 10, 15, 30];
+const lockMin = () => { try { const v = +localStorage.getItem(K_LOCK_MIN); return DUREES_LOCK.includes(v) ? v : 10; } catch (_) { return 10; } };
+const lockActif = () => !!ST.user;          // valable pour tous les comptes : écoles, propriétaire, support
+let dernierGeste = Date.now(), lockErreurs = 0;
+
+/* ---- biométrie (WebAuthn, authentificateur intégré à l'appareil) ---- */
+const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const deB64u = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+const cleBio = () => "gs_bio_" + (ST.user ? ST.user.id || ST.user.email : "");
+const bioInscrite = () => { try { return !!localStorage.getItem(cleBio()); } catch (_) { return false; } };
+async function bioDisponible() { try { return !!(window.PublicKeyCredential && window.isSecureContext && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()); } catch (_) { return false; } }
+async function bioActiver() {
+  const nom = (ST.etat && ST.etat.profil && (ST.etat.profil.nom_complet || ST.etat.profil.nom)) || ST.user.email;
+  const cred = await navigator.credentials.create({ publicKey: {
+    challenge: crypto.getRandomValues(new Uint8Array(32)), rp: { name: CONFIG.BRAND.nom, id: location.hostname },
+    user: { id: new TextEncoder().encode(String(ST.user.id || ST.user.email)).slice(0, 64), name: ST.user.email, displayName: nom },
+    pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
+    authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required", residentKey: "discouraged" }, timeout: 60000, attestation: "none" } });
+  localStorage.setItem(cleBio(), b64u(cred.rawId));
+}
+async function bioVerifier() {
+  const id = localStorage.getItem(cleBio()); if (!id) return false;
+  const r = await navigator.credentials.get({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), rpId: location.hostname,
+    allowCredentials: [{ type: "public-key", id: deB64u(id), transports: ["internal"] }], userVerification: "required", timeout: 60000 } });
+  return !!r;
+}
+
+/* ---- écran de verrouillage ---- */
+const estVerrouille = () => !!document.getElementById("lockov");
+function verrouiller() {
+  if (!lockActif() || estVerrouille()) return;
+  try { sessionStorage.setItem(K_LOCK, "1"); } catch (_) {}
+  afficherVerrou();
+}
+function afficherVerrou() {
+  if (estVerrouille() || !ST.user) return;
+  document.querySelectorAll(".mback").forEach((m) => m.remove());     // ferme les fenêtres ouvertes
+  const nom = (ST.etat && ST.etat.profil && (ST.etat.profil.nom_complet || ST.etat.profil.nom)) || ST.user.email;
+  const ov = document.createElement("div"); ov.id = "lockov"; ov.setAttribute("role", "dialog"); ov.setAttribute("aria-modal", "true"); ov.setAttribute("aria-label", "Session verrouillée");
+  ov.innerHTML = `<div class="lk-box"><div class="lk-ic">${ic("lock", 30)}</div><h2>Session verrouillée</h2><p class="lk-who"><b>${esc(nom)}</b><br><span>${esc(ST.user.email)}</span></p>
+    <form id="lkf" novalidate><div class="f"><input name="pw" type="password" autocomplete="current-password" placeholder="Mot de passe" maxlength="72" aria-label="Mot de passe" required></div>
+    <div class="lk-err" id="lkerr" role="alert"></div><button class="btn full lg" type="submit">Déverrouiller</button></form>
+    <button class="btn ghost full" id="lkbio" type="button" hidden>${ic("key")} Utiliser l'empreinte / le visage</button>
+    <a href="#" class="lk-out" data-act="logout">Se déconnecter</a></div>`;
+  document.body.appendChild(ov); const a = app(); if (a) { a.setAttribute("inert", ""); a.setAttribute("aria-hidden", "true"); }
+  const f = ov.querySelector("#lkf"), err = ov.querySelector("#lkerr");
+  f.addEventListener("submit", async (ev) => {
+    ev.preventDefault(); const pw = f.pw.value; if (!pw) return; err.textContent = ""; const bt = f.querySelector("button"); bt.disabled = true;
+    let ok = false; try { ok = await API.verifierMotDePasse(ST.user.email, pw); } catch (_) { err.textContent = "Vérification impossible (connexion ?). Réessayez."; bt.disabled = false; return; }
+    bt.disabled = false;
+    if (ok) return deverrouiller();
+    lockErreurs++; f.pw.value = "";
+    if (lockErreurs >= 5) { try { await API.logout(); } catch (_) {} ST.user = null; nettoyerVerrou(); go("/connexion"); toast("Trop d'essais : session fermée.", "bad"); return; }
+    err.textContent = "Mot de passe incorrect (" + (5 - lockErreurs) + " essai" + (5 - lockErreurs > 1 ? "s" : "") + " restant" + (5 - lockErreurs > 1 ? "s" : "") + ").";
+  });
+  const bb = ov.querySelector("#lkbio");
+  if (bioInscrite()) bioDisponible().then((d) => { if (!d) return; bb.hidden = false; bb.onclick = async () => { err.textContent = ""; try { if (await bioVerifier()) deverrouiller(); } catch (_) { err.textContent = "Empreinte non reconnue : utilisez votre mot de passe."; } }; });
+  setTimeout(() => f.pw.focus(), 50);
+}
+function nettoyerVerrou() { const ov = document.getElementById("lockov"); if (ov) ov.remove(); const a = app(); if (a) { a.removeAttribute("inert"); a.removeAttribute("aria-hidden"); } try { sessionStorage.removeItem(K_LOCK); } catch (_) {} lockErreurs = 0; }
+function deverrouiller() { nettoyerVerrou(); dernierGeste = Date.now(); toast("Session déverrouillée", "ok"); }
+
+async function finSession(h) {
+  try { await API.logout(); } catch (_) { /* hors ligne : la session locale est quand même effacée */ }
+  ST.user = null; nettoyerVerrou(); go("/connexion");
+  toast("Session fermée après " + h + " h. Reconnectez-vous.", "bad");
+}
+
+/* ---- surveillance de l'inactivité ---- */
+function verrouillageInit() {
+  const bump = () => { dernierGeste = Date.now(); };
+  ["click", "keydown", "touchstart", "scroll", "mousemove"].forEach((ev) => window.addEventListener(ev, () => { if (!estVerrouille()) bump(); }, { passive: true, capture: true }));
+  const tick = () => {
+    if (!ST.user) { if (estVerrouille()) nettoyerVerrou(); return; }
+    try {   // durée maximale de session (réglée dans Super-Admin > Paramètres globaux ; 0 = illimitée)
+      let dep = +sessionStorage.getItem(K_START); if (!dep) { dep = Date.now(); sessionStorage.setItem(K_START, String(dep)); }
+      const maxH = ST.cfg ? +ST.cfg.session_max_heures : 0;
+      if (maxH > 0 && Date.now() - dep > maxH * 3600000) return finSession(maxH);
+    } catch (_) {}
+    if (estVerrouille()) return;
+    let flag = false; try { flag = sessionStorage.getItem(K_LOCK) === "1"; } catch (_) {}
+    if (flag) return afficherVerrou();
+    if (lockActif() && Date.now() - dernierGeste > lockMin() * 60000) verrouiller();
+  };
+  setInterval(tick, 5000); document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
+  try { if (ST.user && sessionStorage.getItem(K_LOCK) === "1") afficherVerrou(); } catch (_) {}      // rechargement de la page = reste verrouillé
+}
+
+/* ---- fenêtre de réglages (cadenas de l'en-tête) ---- */
+ACT["verrou-menu"] = async () => {
+  if (!lockActif()) return;
+  const dispo = await bioDisponible(), body = document.createElement("div");
+  const rendre = () => { body.innerHTML = `<p class="mut" style="margin-top:0">Verrouille l'écran sans fermer votre session. Le travail en cours est conservé.</p>
+    <div class="f"><label>Verrouillage automatique après</label><select id="lkdur">${DUREES_LOCK.map((m) => `<option value="${m}"${m === lockMin() ? " selected" : ""}>${m} minutes d'inactivité</option>`).join("")}</select><div class="hint">Réglage propre à cet appareil.</div></div>
+    <div class="f"><label>Empreinte digitale / visage</label>${dispo ? `<div>${bioInscrite() ? `<span class="pill actif">Activé sur cet appareil</span> <button class="btn ghost sm" id="lkbioX" type="button">Désactiver</button>` : `<button class="btn ghost sm" id="lkbioA" type="button">${ic("key")} Activer sur cet appareil</button>`}</div><div class="hint">Le mot de passe reste toujours possible.</div>` : `<div class="hint">Non disponible sur cet appareil ou ce navigateur (nécessite une empreinte, un visage ou un code de l'appareil configuré, et une connexion sécurisée).</div>`}</div>`;
+    const s = body.querySelector("#lkdur"); s.onchange = () => { try { localStorage.setItem(K_LOCK_MIN, s.value); } catch (_) {} toast("Durée enregistrée", "ok"); };
+    const a = body.querySelector("#lkbioA"); if (a) a.onclick = async () => { try { await bioActiver(); toast("Empreinte / visage activé", "ok"); rendre(); } catch (e) { toast("Activation annulée ou impossible.", "bad"); } };
+    const x = body.querySelector("#lkbioX"); if (x) x.onclick = () => { try { localStorage.removeItem(cleBio()); } catch (_) {} toast("Désactivé", "ok"); rendre(); };
+  };
+  rendre();
+  modal({ title: "Verrouillage de l'écran", body, actions: [{ label: "Fermer" }, { label: "Verrouiller maintenant", fn: (close) => { close(); setTimeout(verrouiller, 100); } }] });
+};
+ACT["verrouiller"] = () => verrouiller();
 /* ======================================================================
    LOT 9 — Dernier lot : rapports de direction, statistiques de présence, relances en lot,
    e-mails aux familles, informations de paiement du portail.
@@ -4011,7 +4112,7 @@ addRoute("admin", /^\/admin\/parametres$/, async (m, e) => {
   if (tab === "g") body = `<form id="gf" class="card" style="max-width:860px"><h3>Essai gratuit & inscriptions</h3><div class="grid2">
     <div class="f"><label class="chk"><input type="checkbox" name="essai_actif" ${s.essai_actif ? "checked" : ""} ${dis}> Essai gratuit activé à l'inscription</label></div><div class="f"><label class="chk"><input type="checkbox" name="inscription_ouverte" ${s.inscription_ouverte ? "checked" : ""} ${dis}> Inscriptions ouvertes</label></div>
     <div class="f"><label>Durée de l'essai (jours)</label><input type="number" name="essai_duree_jours" min="1" max="365" value="${s.essai_duree_jours}" ${dis}></div><div class="f"><label>Délai de grâce après échéance (jours)</label><input type="number" name="delai_grace_jours" min="0" max="60" value="${s.delai_grace_jours}" ${dis}></div>
-    <div class="f"><label>Alerte n°1 (jours avant échéance)</label><input type="number" name="alerte_seuil_1" min="2" value="${s.alerte_seuil_1}" ${dis}></div><div class="f"><label>Alerte n°2 (jours avant échéance)</label><input type="number" name="alerte_seuil_2" min="1" value="${s.alerte_seuil_2}" ${dis}></div></div>
+    <div class="f"><label>Durée maximale d'une session (heures)</label><input type="number" name="session_max_heures" min="0" max="720" value="${s.session_max_heures ?? 24}" ${dis}><div class="hint">Déconnexion complète de tous les comptes après cette durée (0 = illimitée). L'écran se verrouille avant, selon l'inactivité.</div></div><div class="f"><label>Alerte n°1 (jours avant échéance)</label><input type="number" name="alerte_seuil_1" min="2" value="${s.alerte_seuil_1}" ${dis}></div><div class="f"><label>Alerte n°2 (jours avant échéance)</label><input type="number" name="alerte_seuil_2" min="1" value="${s.alerte_seuil_2}" ${dis}></div></div>
     <h3 style="margin-top:8px">Sécurité des connexions</h3><div class="f"><label class="chk"><input type="checkbox" name="otp_obligatoire" ${s.otp_obligatoire ? "checked" : ""} ${dis}> Double authentification obligatoire pour <b>tous</b> les comptes (code à 6 chiffres envoyé par e-mail + alerte nouvel appareil)</label><p class="mut sm" style="margin:4px 0 0">Avant activation, le serveur vérifie que l'envoi d'e-mails est configuré. Secours : <code>update saas_settings set otp_obligatoire=false;</code></p></div>
     <h3 style="margin-top:8px">Mode maintenance</h3><div class="f"><label class="chk"><input type="checkbox" name="mode_maintenance" ${s.mode_maintenance ? "checked" : ""} ${dis}> Activer la maintenance globale (bloque toutes les écoles)</label></div><div class="f"><label>Message de maintenance</label><textarea name="maintenance_message" rows="2" ${dis}>${esc(s.maintenance_message)}</textarea></div>
     <h3>Annonce globale</h3><div class="f"><label class="chk"><input type="checkbox" name="banniere_active" ${s.banniere_active ? "checked" : ""} ${dis}> Afficher une bannière à toutes les écoles</label></div><div class="grid2"><div class="f"><label>Texte de l'annonce</label><input name="banniere_texte" maxlength="240" value="${esc(s.banniere_texte)}" ${dis}></div>
@@ -4028,7 +4129,7 @@ addRoute("admin", /^\/admin\/parametres$/, async (m, e) => {
   ACT["par-tab"] = (el) => { PAR_TAB = el.dataset.k; route(); };
   const gf = $("#gf");
   if (gf) gf.addEventListener("submit", async (ev) => { ev.preventDefault(); const f = ev.target, n = (k) => Number(f[k].value), c = (k) => f[k].checked;
-    const patch = { essai_actif: c("essai_actif"), inscription_ouverte: c("inscription_ouverte"), essai_duree_jours: n("essai_duree_jours"), delai_grace_jours: n("delai_grace_jours"), alerte_seuil_1: n("alerte_seuil_1"), alerte_seuil_2: n("alerte_seuil_2"), otp_obligatoire: c("otp_obligatoire"), mode_maintenance: c("mode_maintenance"), maintenance_message: f.maintenance_message.value.trim(), banniere_active: c("banniere_active"), banniere_texte: f.banniere_texte.value.trim(), banniere_type: f.banniere_type.value };
+    const patch = { essai_actif: c("essai_actif"), inscription_ouverte: c("inscription_ouverte"), essai_duree_jours: n("essai_duree_jours"), session_max_heures: n("session_max_heures"), delai_grace_jours: n("delai_grace_jours"), alerte_seuil_1: n("alerte_seuil_1"), alerte_seuil_2: n("alerte_seuil_2"), otp_obligatoire: c("otp_obligatoire"), mode_maintenance: c("mode_maintenance"), maintenance_message: f.maintenance_message.value.trim(), banniere_active: c("banniere_active"), banniere_texte: f.banniere_texte.value.trim(), banniere_type: f.banniere_type.value };
     const go2 = async () => { await safe(API.adm_setSettings(patch), "Paramètres enregistrés"); route(); };
     if (patch.otp_obligatoire && !s.otp_obligatoire) {
       try { const h = await API.otpSante(); if (!h.email_configure) return toast("Activation refusée : l'envoi d'e-mails n'est pas configuré sur le serveur (GMAIL_USER / GMAIL_APP_PASSWORD).", "bad"); }
