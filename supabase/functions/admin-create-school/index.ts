@@ -48,7 +48,7 @@ Deno.serve(async (req) => {
     { const { data: sa } = await db.from("super_admins").select("user_id").eq("email", dirEmail).maybeSingle();
       if (sa) return erreur(req, 409, "EMAIL_DEJA_UTILISE", "Un compte existe déjà avec cette adresse e-mail"); }
     const { data: inv, error: eInv } = await db.auth.admin.inviteUserByEmail(dirEmail, {
-      redirectTo: `${(Deno.env.get("APP_URL") ?? "").replace(/\/$/, "")}/connexion`,
+      redirectTo: `${(Deno.env.get("APP_URL") ?? "").replace(/\/$/, "")}/`,
       data: { nom_complet: b.directeur_nom ?? "Directeur" },
     });
     if (eInv || !inv.user) return erreur(req, 400, "INVITATION_IMPOSSIBLE", eInv?.message ?? "Adresse déjà utilisée ?");

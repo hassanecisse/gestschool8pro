@@ -4,10 +4,15 @@
 
 // Origines autorisées (séparées par des virgules) : ex. "https://app.monsaas.com,http://localhost:5173"
 // Si ALLOWED_ORIGINS est vide, on refuse toute origine navigateur autre que celle de APP_URL.
+// Normalise « https://app.vercel.app/ », « https://app.vercel.app/#/connexion » ou « https://app.vercel.app/x » en « https://app.vercel.app ».
+function normaliser(v: string): string {
+  const t = v.trim();
+  try { return new URL(t).origin; } catch { return t.replace(/\/+$/, ""); }
+}
 function origineAutorisee(origin: string | null): string {
   const liste = (Deno.env.get("ALLOWED_ORIGINS") ?? Deno.env.get("APP_URL") ?? "")
-    .split(",").map((s) => s.trim().replace(/\/$/, "")).filter(Boolean);
-  if (origin && liste.includes(origin.replace(/\/$/, ""))) return origin;
+    .split(",").map(normaliser).filter(Boolean);
+  if (origin && liste.includes(normaliser(origin))) return origin;
   return liste[0] ?? "null";
 }
 

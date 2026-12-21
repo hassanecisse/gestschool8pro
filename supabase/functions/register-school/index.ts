@@ -81,7 +81,7 @@ Deno.serve(async (req) => {
     if (sa) return erreur(req, 409, "EMAIL_DEJA_UTILISE", "Un compte existe déjà avec cette adresse e-mail"); }
 
   // ----- 1) Compte d'authentification (envoie l'e-mail de confirmation si activé dans Supabase) -----
-  const redirection = `${(Deno.env.get("APP_URL") ?? "").replace(/\/$/, "")}/connexion`;
+  const redirection = `${(Deno.env.get("APP_URL") ?? "").replace(/\/$/, "")}/`;
   const { data: su, error: eSu } = await anon().auth.signUp({
     email: b.email.trim().toLowerCase(), password: b.mot_de_passe,
     options: { emailRedirectTo: redirection, data: { nom_complet: b.nom_complet.trim() } },

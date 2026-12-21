@@ -48,7 +48,7 @@ Deno.serve(async (req) => {
   { const { data: sa } = await db.from("super_admins").select("user_id").eq("email", email).maybeSingle();
     if (sa) return erreur(req, 409, "EMAIL_DEJA_UTILISE", "Un compte existe déjà avec cette adresse e-mail"); }
   // v3 : e-mail d'invitation envoyé par NOS gabarits via Gmail SMTP (lien généré par Supabase Auth) ; à défaut, e-mail Supabase standard.
-  const redir = `${(Deno.env.get("APP_URL") ?? "").replace(/\/$/, "")}/connexion`;
+  const redir = `${(Deno.env.get("APP_URL") ?? "").replace(/\/$/, "")}/`;
   let inv: { user: { id: string } | null } = { user: null }, lienInv: string | null = null, eInv: { message: string } | null = null;
   if (emailConfigure()) {
     const r = await db.auth.admin.generateLink({ type: "invite", email, options: { redirectTo: redir, data: { nom_complet: b.nom_complet!.trim() } } });
