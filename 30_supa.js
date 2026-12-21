@@ -1,0 +1,183 @@
+/* ======================================================================
+   ADAPTATEUR SUPABASE — même contrat que le moteur de simulation.
+   Actif uniquement si CONFIG.SUPABASE_URL et CONFIG.SUPABASE_ANON_KEY sont renseignés.
+   Toute la sécurité reste côté serveur (RLS, RPC SECURITY DEFINER, Edge Functions).
+   ====================================================================== */
+const Supa = (() => {
+  let sb = null, cache = { tid: null };
+  const conv = (error) => { const m = String((error && error.message) || error || "Erreur"); const r = m.match(/^([A-Z][A-Z_]+)(?::\s*([\s\S]*))?$/); return r ? E(r[1], r[2] || r[1]) : E("ERREUR_SERVEUR", m); };
+  const ok = ({ data, error }) => { if (error) throw conv(error); return data; };
+  // Cache court : l'écran ne refait plus 6 à 8 appels réseau à chaque clic (la latence vers Supabase est élevée depuis l'Afrique de l'Ouest).
+  const TTL_CFG = 60000, TTL_ETAT = 20000; let C_CFG = null, C_ETAT = null, C_PERM = null; const URLS = {};
+  const purge = () => { C_ETAT = null; C_PERM = null; };
+  const LECTURE = /^(get_|mes_|mon_|etat_|is_|info_|reglages_|support_etat|support_permissions|previsualiser|portail_consulter)/;
+  const rpc = async (n, a) => { if (!LECTURE.test(n)) purge(); return ok(await sb.rpc(n, a || {})); };
+  let SUPPORT_TID = null; try { SUPPORT_TID = sessionStorage.getItem("gs_support") || null; } catch (_) {}
+  const notifierEvt = (corps) => fn("notify-event", corps, true).catch((e) => console.warn("notify-event :", e && e.message));   // e-mail au mieux : n'échoue jamais l'action
+  async function fn(nom, corps, avecJwt = true) {
+    const { data: s } = await sb.auth.getSession();
+    const h = { "Content-Type": "application/json", apikey: CONFIG.SUPABASE_ANON_KEY, Authorization: "Bearer " + ((avecJwt && s.session && s.session.access_token) || CONFIG.SUPABASE_ANON_KEY) };
+    purge();
+    let r; try { r = await fetch(`${CONFIG.SUPABASE_URL}/functions/v1/${nom}`, { method: "POST", headers: h, body: JSON.stringify(corps || {}) }); }
+    catch (x) { throw E("FONCTION_INJOIGNABLE", "Le service « " + nom + " » ne répond pas (fonction non déployée, « Verify JWT » activé, ou secret APP_URL différent de l'adresse de l'application). Voir DEPLOIEMENT.md, section « Failed to fetch »."); }
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw E((j.error && j.error.code) || "ERREUR_SERVEUR", (j.error && j.error.message) || "Erreur serveur");
+    return j;
+  }
+  const tarifMap = (t) => ({ ...t, cycles: t.cycles_inclus || t.cycles });
+  const api = {
+    mode: "supabase",
+    async init() {
+      if (!window.supabase) await new Promise((res, rej) => { const s = document.createElement("script"); s.src = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"; s.onload = res; s.onerror = () => rej(new Error("Chargement du client Supabase impossible")); document.head.append(s); });
+      sb = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true, storage: window.sessionStorage } }   /* session conservée tant que l'onglet / l'application reste ouvert ; fermer = déconnexion */);
+    },
+    seedAccounts: () => [], now: () => new Date(), offsetDays: () => 0,
+    async login(email, pw) { purge(); C_CFG = null; const { data, error } = await sb.auth.signInWithPassword({ email: email.trim(), password: pw }); if (error) throw E("IDENTIFIANTS_INVALIDES", error.message); try { sessionStorage.setItem("gs_session_start", String(Date.now())); } catch (_) {} return data.user; },
+    async logout() { purge(); C_CFG = null; SUPPORT_TID = null; try { sessionStorage.removeItem("gs_session_start"); } catch (_) {} try { sessionStorage.removeItem("gs_support"); } catch (_) {} await sb.auth.signOut(); cache = { tid: null }; },
+    async restore() { const { data } = await sb.auth.getSession(); return data.session ? data.session.user : null; },
+    async verifierMotDePasse(email, pw) {   // client temporaire : ne touche pas à la session en cours
+      const c = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
+      const { error } = await c.auth.signInWithPassword({ email: String(email).trim(), password: pw }); return !error;
+    },
+    async definirMotDePasse(pw) { const { error } = await sb.auth.updateUser({ password: pw }); if (error) throw E(/weak|short|pwned|least/i.test(error.message) ? "MOT_DE_PASSE_FAIBLE" : "ERREUR_SERVEUR", /same/i.test(error.message) ? "Choisissez un mot de passe différent de l'ancien." : error.message); },
+    async resetPassword(email) { const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.href.split("#")[0] }); if (error) throw conv(error); },
+
+    async getConfig() { if (C_CFG && Date.now() - C_CFG.t < TTL_CFG) return C_CFG.v; const v = await rpc("get_public_config"); C_CFG = { t: Date.now(), v }; return v; },
+    async preview(c, p, promo) { return rpc("previsualiser_commande", { p_cycles: c, p_periode: p, p_promo: promo || null }); },
+    async register(b) { return fn("register-school", b, false); },
+    async infoEcole(tid) { const r = await rpc("info_publique_ecole", { p_tenant: tid }); if (!r) throw Object.assign(new Error("ECOLE_INTROUVABLE"), { code: "ECOLE_INTROUVABLE" }); return r; },
+    async preinscrire(tid, cycle, d) { await rpc("deposer_preinscription", { p_tenant: tid, p_cycle: cycle, p_donnees: d }); return { ok: true }; },
+    async portailConsulter(tid, mat, tel) { return rpc("portail_consulter", { p_tenant: tid, p_matricule: mat, p_tel: tel }); },
+    async portailEnvoyer(tid, mat, tel, type, msg, email) { return rpc("portail_envoyer", { p_tenant: tid, p_matricule: mat, p_tel: tel, p_type: type, p_message: msg, p_email: email || null }); },
+    async notifierFamille(module, messages) { return fn("notify-family", { module, messages }); },
+    async portailPayer(tid, mat, tel, montant) { return fn("portal-pay", { tenant: tid, matricule: mat, tel, montant }, false); },
+    async paiementsEnLigne() { return ok(await sb.from("paiements_portail").select("*").order("created_at", { ascending: false }).limit(200)); },
+    async paiementRecuCree(id) { return rpc("paiement_portail_recu_cree", { p_id: id }); },
+    async paiementConfig(corps) { return fn("school-fedapay-config", corps || { action: "etat" }); },
+    async etat() {
+      if (C_ETAT && Date.now() - C_ETAT.t < TTL_ETAT && C_ETAT.sup === SUPPORT_TID) return C_ETAT.v;
+      const v = await api._etat(); C_ETAT = { t: Date.now(), v, sup: SUPPORT_TID }; return v;
+    },
+    async _etat() {
+      const { data: s } = await sb.auth.getSession(); if (!s.session) { const c = await rpc("get_public_config"); return { connecte: false, maintenance: c.mode_maintenance, maintenance_message: c.maintenance_message, banniere: c.banniere }; }
+      { const f = await rpc("etat_2fa"); if (f && f.obligatoire && !f.verifiee) { const c = await rpc("get_public_config"); return { connecte: true, otp_requis: true, email: f.email || s.session.user.email, maintenance: c.mode_maintenance, maintenance_message: c.maintenance_message, banniere: c.banniere }; } }
+      if (SUPPORT_TID) { const e = await rpc("support_etat", { p_tenant: SUPPORT_TID }); cache.tid = SUPPORT_TID; e.profil.email = s.session.user.email; e.ecole.logo = await api.logoUrl(e.ecole.logo_path); e.ecole.cachet = await api.logoUrl(e.ecole.cachet_path); e.niveau = "OWNER"; return e; }
+      const e = await rpc("get_mon_etat");
+      if (e.profil) { e.profil.email = s.session.user.email; cache.tid = e.ecole.id;
+        const [lg, ct, rg] = await Promise.all([api.logoUrl(e.ecole.logo_path), api.logoUrl(e.ecole.cachet_path), rpc("reglages_pedagogiques").catch(() => null)]);   // en parallèle
+        e.ecole.logo = lg; e.ecole.cachet = ct; if (rg) Object.assign(e.ecole, rg); }
+      if (e.super_admin) { e.niveau = (await rpc("is_super_admin", { p_min: "OWNER" })) ? "OWNER" : "SUPPORT"; } return e;
+    },
+    async permissions(role) { return ok(await sb.from("role_permissions").select("*").eq("role", role)); },
+    async dataGet(cycle, coll) { const d = ok(await sb.from("cycle_data").select("payload,version").eq("cycle", cycle).eq("collection", coll).maybeSingle()); return d ? { payload: d.payload, version: d.version } : { payload: [], version: 0 }; },
+    async dataSave(cycle, coll, payload, version) {
+      if (!version) { const r = ok(await sb.from("cycle_data").insert({ tenant_id: cache.tid, cycle, collection: coll, payload }).select("version").single()); return r.version; }
+      const r = ok(await sb.from("cycle_data").update({ payload }).eq("tenant_id", cache.tid).eq("cycle", cycle).eq("collection", coll).eq("version", version).select("version"));
+      if (!r.length) throw E("CONFLIT_VERSION"); return r[0].version;
+    },
+    async mesPermissions() { if (C_PERM && Date.now() - C_PERM.t < TTL_ETAT && C_PERM.sup === SUPPORT_TID) return C_PERM.v; const v = (SUPPORT_TID ? await rpc("support_permissions") : await rpc("mes_permissions")) || {}; C_PERM = { t: Date.now(), v, sup: SUPPORT_TID }; return v; },
+    async team() { return rpc("mon_equipe"); },
+    async invite(b) { return fn("invite-staff", b); },
+    async updateMember(id, roleId, actif) { return rpc("maj_membre_v2", { p_user: id, p_role_id: roleId || null, p_actif: actif }); },
+    async promoteDirector(id) { return rpc("promouvoir_directeur", { p_user: id }); },
+    async demoteDirector(id, roleId) { return rpc("retirer_directeur", { p_user: id, p_role_id: roleId }); },
+    async roles() {
+      const [r, p, m] = await Promise.all([sb.from("roles_ecole").select("*").order("nom"), sb.from("roles_permissions_ecole").select("*"), sb.from("profiles").select("role_id")]);
+      return ok(r).map((x) => { const perms = {}; ok(p).filter((y) => y.role_id === x.id).forEach((y) => { perms[y.module] = { read: y.can_read, create: y.can_create, update: y.can_update, delete: y.can_delete, print: y.can_print }; });
+        return { id: x.id, nom: x.nom, description: x.description, perms, nb_membres: ok(m).filter((y) => y.role_id === x.id).length }; });
+    },
+    async roleSave(b) { if (b.id) { await rpc("maj_role", { p_role: b.id, p_nom: b.nom, p_description: b.description || "", p_perms: b.perms }); return b.id; } return rpc("creer_role", { p_nom: b.nom, p_description: b.description || "", p_perms: b.perms }); },
+    async roleDelete(id) { return rpc("supprimer_role", { p_role: id }); },
+    async userPerms(id) { const out = {}; ok(await sb.from("permissions_utilisateur").select("*").eq("user_id", id)).forEach((u) => { out[u.module] = { read: u.can_read, create: u.can_create, update: u.can_update, delete: u.can_delete, print: u.can_print }; }); return out; },
+    async setUserPerms(id, perms) { return rpc("definir_permissions_utilisateur", { p_user: id, p_perms: perms }); },
+    async updateSchool(patch) {
+      const reg = ["devise_affichage", "echelle_note_max", "echelle_note_passage", "echelle_type", "type_periode"], rest = {}; Object.keys(patch).forEach((k) => { if (!reg.includes(k)) rest[k] = patch[k]; });
+      if (Object.keys(rest).length) await rpc("maj_mon_ecole", { p_patch: rest });
+      if (["devise_affichage", "echelle_note_max", "echelle_note_passage"].some((k) => k in patch)) await rpc("maj_reglages_regionaux", { p_devise: patch.devise_affichage, p_echelle_max: patch.echelle_note_max, p_echelle_passage: patch.echelle_note_passage });
+      if ("echelle_type" in patch || "type_periode" in patch) await rpc("maj_reglages_pedagogiques", { p_echelle_type: patch.echelle_type || "NOMBRE", p_type_periode: patch.type_periode || "TRIMESTRE" });
+    },
+    async setCycleLibelle(cycle, libelle) { return rpc("maj_libelle_cycle", { p_cycle: cycle, p_libelle: libelle || "" }); },
+    /** Logo : envoi dans Storage (bucket privé logos-ecoles/<tenant_id>/logo.<ext>) puis enregistrement du chemin. */
+    async setLogo(dataUrl) {
+      if (!dataUrl) { if (cache.tid) await sb.storage.from("logos-ecoles").remove([cache.tid + "/logo.png", cache.tid + "/logo.jpg", cache.tid + "/logo.webp"]); return rpc("definir_logo", { p_chemin: null }); }
+      const m = /^data:image\/(png|jpeg|webp);base64,/.exec(dataUrl); if (!m) throw E("LOGO_INVALIDE", "Formats acceptés : PNG, JPEG, WebP");
+      const blob = await (await fetch(dataUrl)).blob(); if (blob.size > 2097152) throw E("LOGO_TROP_LOURD", "Logo trop lourd (2 Mo maximum)");
+      const path = cache.tid + "/logo." + (m[1] === "jpeg" ? "jpg" : m[1]);
+      const up = await sb.storage.from("logos-ecoles").upload(path, blob, { upsert: true, contentType: "image/" + m[1] }); if (up.error) throw conv(up.error);
+      return rpc("definir_logo", { p_chemin: path });
+    },
+    async setCachet(dataUrl) {
+      if (!dataUrl) { if (cache.tid) await sb.storage.from("logos-ecoles").remove([cache.tid + "/cachet.png", cache.tid + "/cachet.jpg", cache.tid + "/cachet.webp"]); return rpc("definir_cachet", { p_chemin: null }); }
+      const m = /^data:image\/(png|jpeg|webp);base64,/.exec(dataUrl); if (!m) throw E("LOGO_INVALIDE", "Formats acceptés : PNG, JPEG, WebP");
+      const blob = await (await fetch(dataUrl)).blob(); if (blob.size > 2097152) throw E("LOGO_TROP_LOURD", "Image trop lourde (2 Mo maximum)");
+      const path = cache.tid + "/cachet." + (m[1] === "jpeg" ? "jpg" : m[1]);
+      const up = await sb.storage.from("logos-ecoles").upload(path, blob, { upsert: true, contentType: "image/" + m[1] }); if (up.error) throw conv(up.error);
+      return rpc("definir_cachet", { p_chemin: path });
+    },
+    /* ----- Contrôle interne ----- */
+    async _noms() { const m = {}; ok(await sb.from("profiles").select("id,nom_complet")).forEach((x) => { m[x.id] = x.nom_complet; }); return m; },
+    async ctlRegles() { return ok(await sb.from("regles_controle").select("*").order("code")); },
+    async ctlMajRegle(code, actif, mode, seuil) { return rpc("maj_regle_controle", { p_code: code, p_actif: actif, p_mode: mode, p_seuil: seuil === "" || seuil === undefined ? null : seuil }); },
+    async ctlAnomalies() { const [l, n] = await Promise.all([sb.from("anomalies").select("*").order("id", { ascending: false }).limit(500), api._noms()]); return ok(l).map((a) => ({ ...a, auteur_nom: n[a.auteur_id] || null, traite_par_nom: n[a.traite_par] || null })); },
+    async ctlTraiter(id, statut, commentaire) { return rpc("traiter_anomalie", { p_id: id, p_statut: statut, p_commentaire: commentaire || null }); },
+    async ctlAnalyser() { const r = await rpc("lancer_analyse_controle"); return { nouvelles: (r && (r.nouvelles ?? r.anomalies)) || 0 }; },
+    async ctlApprobations() { const [l, n] = await Promise.all([sb.from("approbations").select("*").order("demande_le", { ascending: false }).limit(300), api._noms()]); return ok(l).map((a) => ({ ...a, demande_nom: n[a.demande_par], decide_nom: n[a.decide_par] })); },
+    async ctlDemander(type, cycle, cible, motif) { return rpc("demander_approbation", { p_type: type, p_cycle: cycle || null, p_cible: cible || null, p_motif: motif }); },
+    async ctlDecider(id, approuver, commentaire) { return rpc("decider_approbation", { p_id: id, p_approuver: approuver, p_commentaire: commentaire || null }); },
+    async ctlVerrous() { const [l, n] = await Promise.all([sb.from("verrous_periodes").select("*"), api._noms()]); return ok(l).map((v) => ({ ...v, par_nom: n[v.verrouille_par] })); },
+    async ctlVerrouiller(cycle, periode) { return rpc("verrouiller_periode", { p_cycle: cycle, p_periode: periode }); },
+    async ctlDeverrouiller(cycle, periode, approbationId) { return rpc("deverrouiller_periode", { p_cycle: cycle, p_periode: periode, p_approbation: approbationId }); },
+    async journal() { const [l, n] = await Promise.all([sb.from("audit_logs").select("*").order("id", { ascending: false }).limit(500), api._noms()]); return ok(l).map((a) => ({ ...a, acteur_nom: n[a.user_id] || (a.acteur === "SYSTEME" ? "Système" : "—") })); },
+    async journaliserImpression(module, document, ref) { return rpc("journaliser_impression", { p_module: module, p_document: document, p_ref: ref || null }); },
+    /* ----- Cloche de notifications (Supabase Realtime, filtré par la RLS) ----- */
+    async notifs() { const l = ok(await sb.from("notifications_internes").select("*").order("id", { ascending: false }).limit(40)); const nl = ok(await sb.from("notifications_internes").select("id").is("lu_le", null).limit(100)); return { items: l, non_lues: nl.length }; },
+    async notifsLues(ids) { return rpc("marquer_notifications_lues", { p_ids: ids || null }); },
+    notifsAbonner(cb) {
+      let ch = null, stop = false;
+      sb.auth.getSession().then(({ data }) => { if (stop || !data.session) return; ch = sb.channel("notif-" + data.session.user.id).on("postgres_changes", { event: "INSERT", schema: "public", table: "notifications_internes", filter: "user_id=eq." + data.session.user.id }, () => cb()).subscribe(); });
+      return () => { stop = true; if (ch) sb.removeChannel(ch); };
+    },
+    async logoUrl(path) { if (!path) return null; const u = URLS[path]; if (u && Date.now() - u.t < 3000000) return u.v; const r = await sb.storage.from("logos-ecoles").createSignedUrl(path, 3600); const v = r.error ? null : r.data.signedUrl; if (v) URLS[path] = { t: Date.now(), v }; return v; },
+    async checkout({ cycles, periode, promo }) { return fn("create-fedapay-checkout", { cycles, periode, code_promo: promo || null }); },
+    async myPayments() { return ok(await sb.from("abonnements").select("*").order("created_at", { ascending: false })); },
+
+    async adm_tables() {
+      const [tenants, cycles, abonnements, tarifs, settings] = await Promise.all([sb.from("tenants").select("*"), sb.from("tenant_cycles").select("*"), sb.from("abonnements").select("*").order("created_at", { ascending: false }).limit(2000), sb.from("tarifs_cycles").select("*").order("ordre"), sb.from("saas_settings").select("*").single()].map((p) => p.then(ok)));
+      return { tenants, cycles, abonnements, tarifs: tarifs.map(tarifMap), settings };
+    },
+    async adm_notifs() { return ok(await sb.from("notifications_logs").select("*, tenants(nom_ecole)").order("id", { ascending: false }).limit(500)).map((n) => ({ ...n, ecole: n.tenants && n.tenants.nom_ecole })); },
+    async adm_audit() { return ok(await sb.from("audit_logs").select("*").order("id", { ascending: false }).limit(500)).map((a) => ({ ...a, ecole: a.details && a.details.nom_ecole })); },
+    async otpEnvoyer() { return fn("auth-otp", { action: "envoyer" }); },
+    async otpVerifier(code, appareil) { return fn("auth-otp", { action: "verifier", code, appareil, appareil_libelle: navigator.userAgent.slice(0, 120) }); },
+    async otpSante() { return fn("auth-otp", { action: "sante" }); },
+    async adm_ouvrirEcole(tid) { const r = await rpc("admin_ouvrir_ecole", { p_tenant: tid, p_motif: null }); SUPPORT_TID = tid; try { sessionStorage.setItem("gs_support", tid); } catch (_) {} return r; },
+    async adm_quitterEcole() { SUPPORT_TID = null; cache.tid = null; try { sessionStorage.removeItem("gs_support"); } catch (_) {} },
+    async adm_settings() { return ok(await sb.from("saas_settings").select("*").single()); },
+    async adm_setSettings(p) { ok(await sb.from("saas_settings").update({ ...p, updated_at: new Date().toISOString() }).eq("id", 1)); },
+    async adm_setTarif(code, p) { const q = { ...p }; ok(await sb.from("tarifs_cycles").update(q).eq("code", code)); },
+    async adm_promos() { return ok(await sb.from("codes_promo").select("*").order("created_at", { ascending: false })); },
+    async adm_savePromo(p) { ok(await sb.from("codes_promo").upsert({ code: String(p.code).toUpperCase(), description: p.description || "", type: p.type, valeur: p.valeur, debut: p.debut || null, fin: p.fin || null, max_utilisations: p.max_utilisations || null, cycles_applicables: p.cycles_applicables || null, periodes_applicables: p.periodes_applicables || null, premier_achat_seulement: !!p.premier_achat_seulement, une_fois_par_ecole: p.une_fois_par_ecole !== false, est_actif: p.est_actif !== false })); },
+    async adm_delPromo(code) { ok(await sb.from("codes_promo").delete().eq("code", code)); },
+    async adm_users(tid) { return rpc("admin_utilisateurs_ecole", { p_tenant: tid }); },
+    async adm_createSchool(b) { return fn("admin-create-school", b); },
+    async adm_updateSchool(id, patch) { return rpc("admin_update_school", { p_tenant: id, p_patch: patch }); },
+    async adm_setCycle(id, cycle, actif, expire) { return rpc("admin_set_cycle", { p_tenant: id, p_cycle: cycle, p_actif: actif, p_expire: expire ? new Date(expire).toISOString() : null }); },
+    async adm_extend(id, jours, cycle, motif) { const r = await rpc("admin_extend", { p_tenant: id, p_jours: jours, p_cycle: cycle || null, p_motif: motif || null }); notifierEvt({ type: "PROLONGATION", tenant_id: id, cycle }); return r; },
+    async adm_suspend(id, motif) { const r = await rpc("admin_suspend", { p_tenant: id, p_motif: motif || null }); notifierEvt({ type: "SUSPENSION", tenant_id: id }); return r; },
+    async adm_reactivate(id) { const r = await rpc("admin_reactivate", { p_tenant: id }); notifierEvt({ type: "REACTIVATION", tenant_id: id }); return r; },
+    async adm_mails() { return []; },   // en production : consulter la boîte Gmail d'envoi
+    async adm_diffusions() { return rpc("admin_lister_diffusions"); },
+    async adm_broadcast(b) { return fn("broadcast-email", b, true); },
+    async adm_archive(id, motif) { return rpc("admin_archive", { p_tenant: id, p_motif: motif || null }); },
+    async adm_unarchive(id) { return rpc("admin_unarchive", { p_tenant: id }); },
+    async adm_delete(id, confirmation) { return rpc("admin_delete_school", { p_tenant: id, p_confirmation: confirmation }); },
+    async adm_manualPay(b) { const r = await rpc("admin_enregistrer_paiement_manuel", { p_tenant: b.tenant_id, p_cycles: b.cycles, p_periode: b.periode, p_montant: b.montant, p_reference: b.reference || null, p_note: b.note || null }); notifierEvt({ type: "PAIEMENT_MANUEL", tenant_id: b.tenant_id, cycles: b.cycles, periode: b.periode, montant: b.montant, reference: b.reference }); return r; },
+    async adm_testWebhook(aboId) { return fn("admin-test-webhook", { abonnement_id: aboId || null }); },
+    async adm_runChecks() { return rpc("admin_lancer_controles"); },
+    async adm_admins() { return rpc("admin_lister_super_admins"); },
+    async adm_addAdmin(email, niveau) { return rpc("admin_ajouter_super_admin", { p_email: email, p_niveau: niveau }); },
+    async adm_setAdminLevel(id, niveau) { return rpc("admin_niveau_super_admin", { p_user: id, p_niveau: niveau }); },
+    async adm_removeAdmin(id) { return rpc("admin_retirer_super_admin", { p_user: id }); }
+  };
+  return api;
+})();
