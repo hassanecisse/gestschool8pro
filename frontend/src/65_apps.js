@@ -19,7 +19,7 @@ function homeShell(e, inner) {
   app().innerHTML = `<div class="home"><header class="hbar"><a class="logo" href="#/app"><i>${CONFIG.BRAND.court}</i>${esc(CONFIG.BRAND.nom)}</a><span class="sp"></span>
     <button class="btn ghost sm" id="pwaBtn" data-act="pwa-install" ${PWA_EVT || estIOS() ? "" : "hidden"}>${ic("download")} Installer</button>
     <div class="hme"><b>${esc(e.profil.nom_complet)}</b><span>${esc(ROLE_LIB[e.profil.role] || "")} · ${esc(e.ecole.nom_ecole)}</span></div>
-    ${themeBtnHTML()}${bellHTML()}<a href="#" class="ib out" data-act="logout" aria-label="Se déconnecter" title="Se déconnecter">${ic("logout")}</a></header>
+    ${themeBtnHTML()}${bellHTML()}<a href="#" class="ib" data-act="verrou-menu" aria-label="Verrouiller l'écran" title="Verrouiller l'écran">${ic("lock")}</a><a href="#" class="ib out" data-act="logout" aria-label="Se déconnecter" title="Se déconnecter">${ic("logout")}</a></header>
     <div id="bands">${bandsEcole(e)}</div><main class="hmain">${inner}</main></div>`;
   initBell();
 }
@@ -31,7 +31,7 @@ addRoute("app", /^\/app$/, async (m, e) => {
     .filter((t) => (t.mods.length || (t.a.id === "PARAMETRES" && peutPayer)) && (t.a.id !== "PETITE" || e.cycles.some((c) => c.cycle === "PETITE_ENFANCE" && (c.est_actif || c.acces))));
   const prenom = (e.profil.nom_complet || "").split(" ")[0];
   const cyc = e.cycles.filter((c) => c.acces).map((c) => CYC_LIB[c.cycle]).join(" · ");
-  homeShell(e, `<div class="hello"><h1>Bonjour ${esc(prenom)}</h1><p>Choisissez une application pour commencer.</p></div>
+  homeShell(e, `<div class="hello hello-bar"><div><h1>Bonjour ${esc(prenom)}</h1><p>Choisissez une application pour commencer.</p></div>${P.classes && P.classes.create ? `<button class="btn line" data-act="ig-open" title="Importer en une fois un classeur Excel : classes, matières, enseignants, personnel, élèves et notes">${ic("upload")} <span class="hb-t">Importer les informations de l'école</span></button>` : ""}</div>
     <div class="gsearch"><span class="gsi">${ic("search", 18)}</span><input id="gs" type="search" autocomplete="off" placeholder="Rechercher un élève, un enseignant, un membre du personnel, une classe, un matricule…"><div id="gres" class="gres" hidden></div></div>
     <div class="apps">${tiles.map(({ a, mods }) => `<a class="tile" href="#/app/a/${a.id}" title="${esc(a.desc)}"><span class="ti">${ic(a.ic, 30)}</span><h3>${esc(a.lib)}</h3></a>`).join("")}</div>
     ${tiles.length ? "" : `<div class="card empty">Votre rôle n'a accès à aucune application. Contactez le directeur de l'école.</div>`}

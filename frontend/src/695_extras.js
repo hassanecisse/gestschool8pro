@@ -16,11 +16,11 @@ async function unzipRead(buf) {
     if (typeof DecompressionStream === "undefined") throw new Error("Navigateur trop ancien pour lire ce fichier"); return new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer()); };
   return { names: Object.keys(files), get };
 }
-async function readXlsx(buf) {
+async function readXlsx(buf, si = 0) {
   const z = await unzipRead(buf), dec = new TextDecoder(), xml = async (n) => { const d = await z.get(n); return d ? new DOMParser().parseFromString(dec.decode(d), "application/xml") : null; };
   const ss = [], sx = await xml("xl/sharedStrings.xml"); if (sx) Array.from(sx.getElementsByTagName("si")).forEach((si) => ss.push(Array.from(si.getElementsByTagName("t")).map((t) => t.textContent).join("")));
   let sheet = "xl/worksheets/sheet1.xml"; const wb = await xml("xl/workbook.xml"), rl = await xml("xl/_rels/workbook.xml.rels");
-  if (wb && rl) { const s0 = wb.getElementsByTagName("sheet")[0]; if (s0) { const rid = s0.getAttribute("r:id") || s0.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "id"); Array.from(rl.getElementsByTagName("Relationship")).forEach((r) => { if (r.getAttribute("Id") === rid) { const t = r.getAttribute("Target").replace(/^\//, ""); sheet = t.startsWith("xl/") ? t : "xl/" + t; } }); } }
+  if (wb && rl) { const s0 = wb.getElementsByTagName("sheet")[si]; if (s0) { const rid = s0.getAttribute("r:id") || s0.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "id"); Array.from(rl.getElementsByTagName("Relationship")).forEach((r) => { if (r.getAttribute("Id") === rid) { const t = r.getAttribute("Target").replace(/^\//, ""); sheet = t.startsWith("xl/") ? t : "xl/" + t; } }); } }
   if (!z.names.includes(sheet)) sheet = z.names.filter((n) => /^xl\/worksheets\/sheet\d+\.xml$/.test(n)).sort()[0];
   const sd = await xml(sheet); if (!sd) throw new Error("Feuille introuvable"); const out = [];
   Array.from(sd.getElementsByTagName("row")).forEach((row) => { const arr = []; Array.from(row.getElementsByTagName("c")).forEach((c) => { const m = /^([A-Z]+)/.exec(c.getAttribute("r") || ""); let ci = 0; if (m) m[1].split("").forEach((ch) => { ci = ci * 26 + ch.charCodeAt(0) - 64; }); ci = Math.max(0, ci - 1);
@@ -72,7 +72,7 @@ ACT["im-open"] = () => {
   $("#imf", body).addEventListener("change", async (ev) => {
     const out = $("#imr", body); out.innerHTML = "Lecture…";
     try {
-      const T = (await lireTableau(ev.target.files[0])).filter((r) => r && r.some((c) => c !== "")), head = (T[0] || []).map(sansAccent), idx = sp.cols.map(([k, , al]) => head.findIndex((h) => al.map(sansAccent).includes(h)));
+      const T = (await lireTableau(ev.target.files[0])).filter((r) => r && r.some((c) => c !== "")), head = (T[0] || []).map(sansAccent), idx = sp.cols.map(([k, l, al]) => head.findIndex((h) => [...al, l].map(sansAccent).includes(h)));
       const manq = sp.cols.filter((c, i) => c[3] && idx[i] < 0).map((c) => c[1]); if (manq.length) { out.innerHTML = `<div class="card" style="border-color:var(--bad)">Colonne(s) obligatoire(s) introuvable(s) : <b>${manq.join(", ")}</b>. Vérifiez la ligne d'en-têtes.</div>`; prepared = []; return; }
       const exist = new Set(sp.cle ? C.visibles.map(sp.cle) : []), vus = new Set(), err = [], mx = e0().ecole.echelle_note_max; prepared = [];
       T.slice(1).forEach((r, i) => { const x = {}; sp.cols.forEach(([k, , , , fn], j) => { let v = idx[j] >= 0 ? r[idx[j]] : ""; v = fn ? fn(v) : String(v ?? "").trim(); x[k] = v; });

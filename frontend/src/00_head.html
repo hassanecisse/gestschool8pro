@@ -112,8 +112,8 @@ table.t tr:hover td{background:#fdfbf4}
 .pc .badge{position:absolute;top:-11px;right:18px;background:var(--g);color:#1a1405;font-size:11px;font-weight:800;padding:3px 10px;border-radius:99px}
 .seg{display:inline-flex;background:var(--k3);border-radius:10px;padding:4px;gap:4px}.seg button{border:0;background:none;color:#d8d2bd;padding:7px 14px;border-radius:7px;cursor:pointer;font-weight:700}.seg button.on{background:var(--g);color:#1a1405}
 .foot{background:var(--k);color:#a59f8b;padding:28px 18px;text-align:center;font-size:13px}
-.auth{min-height:calc(100vh - 60px);display:grid;place-items:center;padding:26px 14px;background:radial-gradient(900px 400px at 10% 0,rgba(201,162,39,.12),transparent 60%),var(--paper)}
-.auth .box{width:100%;max-width:460px}.auth .box.wide{max-width:820px}
+.auth{min-height:calc(100vh - 60px);display:grid;grid-template-columns:minmax(0,1fr);place-items:center;padding:26px 14px;background:radial-gradient(900px 400px at 10% 0,rgba(201,162,39,.12),transparent 60%),var(--paper)}
+.auth .box{width:100%;max-width:460px;min-width:0}.auth .box.wide{max-width:820px}
 .steps{display:flex;gap:8px;margin-bottom:20px}.steps div{flex:1;text-align:center;font-size:12px;font-weight:700;color:var(--mut);border-bottom:3px solid var(--line);padding-bottom:8px}.steps div.on{color:var(--k);border-color:var(--g)}.steps div.done{color:var(--ok);border-color:var(--ok)}
 .opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin-bottom:14px}
 .opt{position:relative;border:2px solid var(--line);border-radius:12px;padding:16px;cursor:pointer;background:var(--w);transition:.15s}.opt:hover{border-color:var(--g2)}
@@ -160,6 +160,7 @@ table.t tr:hover td{background:#fdfbf4}
 .hbar .btn.ghost{background:transparent;color:var(--g2);border:1px solid var(--k4)}
 .home #bands .band{margin:0}
 .hmain{max-width:1120px;margin:0 auto;padding:40px 24px 56px}
+.hello-bar{display:flex;justify-content:space-between;align-items:flex-start;gap:14px}.hello-bar>div{min-width:0}.hello-bar>.btn{flex:none;margin-top:6px}@media(max-width:520px){.hello-bar>.btn .hb-t{display:none}.hello-bar>.btn{padding:10px 12px}}
 .hello h1{font-family:var(--serif);font-size:clamp(28px,4vw,40px);margin:0 0 6px;color:#fff}.hello p{margin:0 0 30px;color:#b9b39f;font-size:17px}
 .apps{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:18px}
 .tile{display:flex;flex-direction:column;gap:6px;padding:24px 22px;border-radius:18px;background:linear-gradient(160deg,var(--k2),var(--k3));border:1px solid var(--k4);color:#fff;text-decoration:none!important;transition:transform .15s,border-color .15s,box-shadow .15s;min-height:190px}
@@ -182,6 +183,13 @@ table.t tr:hover td{background:#fdfbf4}
 .topbar h2{min-width:0;overflow:hidden;text-overflow:ellipsis}.pub-top .logo{flex-shrink:0}
 html,body{max-width:100%;overflow-x:hidden}
 @media(max-width:600px){.hbar{gap:8px}.hbar .logo{font-size:16px}.hme{max-width:38vw}.hme b{font-size:13px}.pub-top .in{padding:10px 12px;gap:8px}.pub-top nav{gap:4px}.pub-top nav a.l{padding:6px 6px;font-size:13px}}
+/* Verrouillage de l'écran */
+#lockov{position:fixed;inset:0;z-index:99999;display:grid;place-items:center;padding:16px;background:rgba(24,18,6,.78);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)}
+#lockov .lk-box{width:100%;max-width:380px;background:var(--card,#fff);color:var(--tx,#1d1a12);border:1px solid var(--bd,#e5dcc3);border-radius:20px;padding:26px 22px;box-shadow:0 24px 70px rgba(0,0,0,.5);text-align:center}
+#lockov .lk-ic{width:62px;height:62px;border-radius:50%;margin:0 auto 10px;display:grid;place-items:center;background:linear-gradient(135deg,#E8C766,#B8892A);color:#2b2108}
+#lockov h2{margin:4px 0 6px;font-size:1.3rem}#lockov .lk-who{margin:0 0 14px;font-size:.92rem;overflow-wrap:anywhere}#lockov .lk-who span{color:var(--mut,#7a705a);font-size:.82rem}
+#lockov .f{text-align:left;margin-bottom:8px}#lockov .lk-err{min-height:20px;color:var(--bad,#b3261e);font-weight:600;font-size:.85rem;margin-bottom:8px}
+#lockov .btn.ghost{margin-top:10px}#lockov .lk-out{display:inline-block;margin-top:14px;font-size:.85rem;color:var(--mut,#7a705a)}
 /* Œil « afficher le mot de passe » */
 .pwwrap{position:relative;display:block}.pwwrap>input{padding-right:46px!important}
 .pweye{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:34px;height:34px;display:inline-flex;align-items:center;justify-content:center;border:0;background:transparent;color:var(--mut,#6c757d);border-radius:8px;cursor:pointer;padding:0}
