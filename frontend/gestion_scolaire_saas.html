@@ -160,6 +160,7 @@ table.t tr:hover td{background:#fdfbf4}
 .hbar .btn.ghost{background:transparent;color:var(--g2);border:1px solid var(--k4)}
 .home #bands .band{margin:0}
 .hmain{max-width:1120px;margin:0 auto;padding:40px 24px 56px}
+.hello-bar{display:flex;justify-content:space-between;align-items:flex-start;gap:14px}.hello-bar>div{min-width:0}.hello-bar>.btn{flex:none;margin-top:6px}@media(max-width:520px){.hello-bar>.btn .hb-t{display:none}.hello-bar>.btn{padding:10px 12px}}
 .hello h1{font-family:var(--serif);font-size:clamp(28px,4vw,40px);margin:0 0 6px;color:#fff}.hello p{margin:0 0 30px;color:#b9b39f;font-size:17px}
 .apps{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:18px}
 .tile{display:flex;flex-direction:column;gap:6px;padding:24px 22px;border-radius:18px;background:linear-gradient(160deg,var(--k2),var(--k3));border:1px solid var(--k4);color:#fff;text-decoration:none!important;transition:transform .15s,border-color .15s,box-shadow .15s;min-height:190px}
@@ -2032,7 +2033,7 @@ addRoute("app", /^\/app$/, async (m, e) => {
     .filter((t) => (t.mods.length || (t.a.id === "PARAMETRES" && peutPayer)) && (t.a.id !== "PETITE" || e.cycles.some((c) => c.cycle === "PETITE_ENFANCE" && (c.est_actif || c.acces))));
   const prenom = (e.profil.nom_complet || "").split(" ")[0];
   const cyc = e.cycles.filter((c) => c.acces).map((c) => CYC_LIB[c.cycle]).join(" · ");
-  homeShell(e, `<div class="hello"><h1>Bonjour ${esc(prenom)}</h1><p>Choisissez une application pour commencer.</p></div>
+  homeShell(e, `<div class="hello hello-bar"><div><h1>Bonjour ${esc(prenom)}</h1><p>Choisissez une application pour commencer.</p></div>${P.classes && P.classes.create ? `<button class="btn line" data-act="ig-open" title="Importer en une fois un classeur Excel : classes, matières, enseignants, personnel, élèves et notes">${ic("upload")} <span class="hb-t">Importer les informations de l'école</span></button>` : ""}</div>
     <div class="gsearch"><span class="gsi">${ic("search", 18)}</span><input id="gs" type="search" autocomplete="off" placeholder="Rechercher un élève, un enseignant, un membre du personnel, une classe, un matricule…"><div id="gres" class="gres" hidden></div></div>
     <div class="apps">${tiles.map(({ a, mods }) => `<a class="tile" href="#/app/a/${a.id}" title="${esc(a.desc)}"><span class="ti">${ic(a.ic, 30)}</span><h3>${esc(a.lib)}</h3></a>`).join("")}</div>
     ${tiles.length ? "" : `<div class="card empty">Votre rôle n'a accès à aucune application. Contactez le directeur de l'école.</div>`}
@@ -2762,11 +2763,11 @@ async function unzipRead(buf) {
     if (typeof DecompressionStream === "undefined") throw new Error("Navigateur trop ancien pour lire ce fichier"); return new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer()); };
   return { names: Object.keys(files), get };
 }
-async function readXlsx(buf) {
+async function readXlsx(buf, si = 0) {
   const z = await unzipRead(buf), dec = new TextDecoder(), xml = async (n) => { const d = await z.get(n); return d ? new DOMParser().parseFromString(dec.decode(d), "application/xml") : null; };
   const ss = [], sx = await xml("xl/sharedStrings.xml"); if (sx) Array.from(sx.getElementsByTagName("si")).forEach((si) => ss.push(Array.from(si.getElementsByTagName("t")).map((t) => t.textContent).join("")));
   let sheet = "xl/worksheets/sheet1.xml"; const wb = await xml("xl/workbook.xml"), rl = await xml("xl/_rels/workbook.xml.rels");
-  if (wb && rl) { const s0 = wb.getElementsByTagName("sheet")[0]; if (s0) { const rid = s0.getAttribute("r:id") || s0.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "id"); Array.from(rl.getElementsByTagName("Relationship")).forEach((r) => { if (r.getAttribute("Id") === rid) { const t = r.getAttribute("Target").replace(/^\//, ""); sheet = t.startsWith("xl/") ? t : "xl/" + t; } }); } }
+  if (wb && rl) { const s0 = wb.getElementsByTagName("sheet")[si]; if (s0) { const rid = s0.getAttribute("r:id") || s0.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "id"); Array.from(rl.getElementsByTagName("Relationship")).forEach((r) => { if (r.getAttribute("Id") === rid) { const t = r.getAttribute("Target").replace(/^\//, ""); sheet = t.startsWith("xl/") ? t : "xl/" + t; } }); } }
   if (!z.names.includes(sheet)) sheet = z.names.filter((n) => /^xl\/worksheets\/sheet\d+\.xml$/.test(n)).sort()[0];
   const sd = await xml(sheet); if (!sd) throw new Error("Feuille introuvable"); const out = [];
   Array.from(sd.getElementsByTagName("row")).forEach((row) => { const arr = []; Array.from(row.getElementsByTagName("c")).forEach((c) => { const m = /^([A-Z]+)/.exec(c.getAttribute("r") || ""); let ci = 0; if (m) m[1].split("").forEach((ch) => { ci = ci * 26 + ch.charCodeAt(0) - 64; }); ci = Math.max(0, ci - 1);
@@ -2967,6 +2968,141 @@ addRoute("app", /^\/app\/centres$/, async (m, e) => {
     <div style="margin-bottom:8px">${P.print ? `<button class="btn line sm" data-act="ce-liste">${ic("print")} Listes par centre</button> <button class="btn line sm" data-act="ce-conv">${ic("print")} Convocations</button>` : ""}</div>
     <div class="tw"><table class="t"><thead><tr><th>Candidat</th><th>Centre</th><th>N° de table</th><th>Résultat</th></tr></thead><tbody>${sel.map((x) => `<tr><td>${esc(x.eleve)}</td><td>${esc(x.centre || "—")}</td><td>${esc(x.table || "—")}</td><td>${esc(x.resultat || "")}</td></tr>`).join("") || `<tr><td colspan="4" class="empty">Aucun candidat : ajoutez-en dans « Candidats » ou importez une liste.</td></tr>`}</tbody></table></div>`);
 });
+/* ---------- Import global : un classeur Excel complet, chaque feuille rangée à sa place ----------
+   Réutilise IMPORT_SPEC (mêmes colonnes, mêmes règles, mêmes doublons) ; ne remplace aucun import existant. */
+const IG_ORDRE = ["classes", "matieres", "enseignants", "personnel", "eleves", "notes"];
+const IG_LIB = { classes: "Classes", matieres: "Matières et coefficients", enseignants: "Enseignants", personnel: "Personnel", eleves: "Élèves", notes: "Notes" };
+const IG_CLE = (c) => IMPORT_SPEC[c].cle || (c === "notes" ? (x) => nm(x.eleve) + "|" + nm(x.matiere) + "|" + x.periode : null);
+async function igNomsFeuilles(buf) {
+  const z = await unzipRead(buf), d = await z.get("xl/workbook.xml"); if (!d) return [];
+  return Array.from(new DOMParser().parseFromString(new TextDecoder().decode(d), "application/xml").getElementsByTagName("sheet")).map((s) => s.getAttribute("name") || "");
+}
+/* Quelle rubrique correspond à cette feuille ? (d'après les en-têtes, le nom de la feuille départage) */
+function igDetecter(nomFeuille, T) {
+  const head = (T[0] || []).map(sansAccent), nf = sansAccent(nomFeuille); let best = null;
+  IG_ORDRE.forEach((c) => { const sp = IMPORT_SPEC[c], idx = sp.cols.map(([, l, al]) => head.findIndex((h) => [...al, l].map(sansAccent).includes(h)));
+    if (sp.cols.some((x, i) => x[3] && idx[i] < 0)) return;
+    const sc = idx.filter((i) => i >= 0).length * 10 + (nf && (nf === sansAccent(c) || nf === sansAccent(IG_LIB[c]) || nf.startsWith(sansAccent(c).slice(0, 5))) ? 5 : 0);
+    if (!best || sc > best.sc) best = { coll: c, sc, idx }; });
+  return best;
+}
+function igLire(coll, T, idx, ex, mx) {
+  const sp = IMPORT_SPEC[coll], vus = new Set(), err = [], ok = [];
+  T.slice(1).forEach((r, i) => { const x = {}; sp.cols.forEach(([k, , , , fn], j) => { let v = idx[j] >= 0 ? r[idx[j]] : ""; x[k] = fn ? fn(v) : String(v ?? "").trim(); });
+    const req = sp.cols.filter((c) => c[3] && (x[c[0]] === "" || x[c[0]] === undefined || Number.isNaN(x[c[0]]))); if (req.length) return err.push(`Ligne ${i + 2} : ${req.map((c) => c[1]).join(", ")} manquant`);
+    if (coll === "notes" && (x.note < 0 || x.note > mx || Number.isNaN(x.note))) return err.push(`Ligne ${i + 2} : note hors de 0–${mx}`);
+    const kf = IG_CLE(coll); if (kf) { const k = kf(x); if (ex.has(k) || vus.has(k)) return err.push(`Ligne ${i + 2} : doublon (${x.nom || x.eleve})`); vus.add(k); }
+    ok.push(x); });
+  return { ok, err };
+}
+ACT["ig-open"] = async () => {
+  const e = ST.etat, cycles = e.cycles.filter((c) => c.acces), mx = e.ecole.echelle_note_max; let plan = null;
+  const body = document.createElement("div");
+  body.innerHTML = `<p class="mut" style="margin-top:0">Choisissez un classeur <b>.xlsx</b> : chaque feuille (Classes, Matières, Enseignants, Personnel, Élèves, Notes) est reconnue d'après ses en-têtes et rangée à sa place, dans cet ordre. Les lignes déjà présentes sont ignorées (aucun doublon). Les feuilles non reconnues, comme « LISEZ-MOI », sont laissées de côté.</p>
+    ${cycles.length > 1 ? `<div class="f"><label>Importer dans le cycle</label><select id="igcy">${cycles.map((c) => `<option value="${c.cycle}" ${c.cycle === CY_SEL ? "selected" : ""}>${esc(CYC_LIB[c.cycle])}</option>`).join("")}</select></div>` : ""}
+    <input type="file" id="igf" accept=".xlsx"><div id="igr" style="margin-top:12px"></div>`;
+  const cyChoisi = () => ($("#igcy", body) ? $("#igcy", body).value : (cycles.find((c) => c.cycle === CY_SEL) || cycles[0]).cycle);
+  const analyser = async () => {
+    const f = $("#igf", body).files[0], out = $("#igr", body); if (!f) return; out.innerHTML = "Lecture du classeur…"; plan = null;
+    try {
+      if (!/\.xlsx$/i.test(f.name)) throw new Error("Utilisez un fichier Excel .xlsx (un classeur à plusieurs feuilles).");
+      const buf = await f.arrayBuffer(), noms_f = await igNomsFeuilles(buf), cy = cyChoisi(), exist = {}, items = {}, vers = {};
+      const trouves = {}, ignorees = [];
+      for (let i = 0; i < noms_f.length; i++) { const T = (await readXlsx(buf, i)).filter((r) => r && r.some((c) => c !== "")), d = T.length ? igDetecter(noms_f[i], T) : null;
+        if (!d || trouves[d.coll]) { ignorees.push(noms_f[i]); continue; } trouves[d.coll] = { T, idx: d.idx, feuille: noms_f[i] }; }
+      if (!Object.keys(trouves).length) throw new Error("Aucune feuille reconnue. Vérifiez les en-têtes (Classe, Matière, Nom, Note…).");
+      for (const c of IG_ORDRE) { if (!trouves[c] && !["classes", "eleves", "matieres"].includes(c)) continue; try { const r = await API.dataGet(cy, c); items[c] = r.payload; vers[c] = r.version; exist[c] = new Set(IG_CLE(c) ? r.payload.filter((x) => !x._del).map(IG_CLE(c)) : []); } catch (_) { items[c] = []; exist[c] = new Set(); } }
+      const res = {}, aj = {};
+      for (const c of IG_ORDRE) { if (!trouves[c]) continue; const P = ST.perms[c]; if (P && !P.create) { res[c] = { ok: [], err: ["Droit d'ajout refusé pour votre rôle"], refuse: true, feuille: trouves[c].feuille }; continue; }
+        res[c] = { ...igLire(c, trouves[c].T, trouves[c].idx, exist[c], mx), feuille: trouves[c].feuille }; }
+      /* cohérence : classes manquantes (élèves), élèves/matières inconnus (notes) */
+      const clsExist = new Set([...(items.classes || []).filter((x) => !x._del).map((x) => nm(x.nom)), ...(res.classes ? res.classes.ok.map((x) => nm(x.nom)) : [])]);
+      const classesAuto = res.eleves ? noms(res.eleves.ok, "classe").filter((c) => !clsExist.has(nm(c))) : [];
+      if (res.notes) { const el = new Set([...(items.eleves || []).filter((x) => !x._del).map((x) => nm(x.nom)), ...(res.eleves ? res.eleves.ok.map((x) => nm(x.nom)) : [])]), ma = new Set([...(items.matieres || []).filter((x) => !x._del).map((x) => nm(x.nom)), ...(res.matieres ? res.matieres.ok.map((x) => nm(x.nom)) : [])]); const bons = [];
+        res.notes.ok.forEach((x, i) => { if (!el.has(nm(x.eleve))) res.notes.err.push(`Note ${i + 1} : élève « ${x.eleve} » introuvable`); else if (!ma.has(nm(x.matiere))) res.notes.err.push(`Note ${i + 1} : matière « ${x.matiere} » introuvable`); else bons.push(x); }); res.notes.ok = bons; }
+      plan = { cy, res, vers, items, classesAuto };
+      const tot = IG_ORDRE.reduce((s, c) => s + (res[c] ? res[c].ok.length : 0), 0);
+      out.innerHTML = `<div class="tw"><table class="t"><thead><tr><th>Rubrique</th><th>Feuille</th><th>À importer</th><th>Ignorées</th></tr></thead><tbody>${IG_ORDRE.map((c) => res[c] ? `<tr><td><b>${IG_LIB[c]}</b></td><td>${esc(res[c].feuille)}</td><td>${res[c].ok.length}</td><td>${res[c].err.length ? `<span style="color:var(--bad)">${res[c].err.length}</span>` : "0"}</td></tr>` : "").join("")}</tbody></table></div>
+        ${classesAuto.length ? `<p class="mut sm">Classes créées automatiquement : ${esc(classesAuto.join(", "))}</p>` : ""}${ignorees.length ? `<p class="mut sm">Feuilles non reconnues (laissées de côté) : ${esc(ignorees.join(", "))}</p>` : ""}
+        <p><b>${tot}</b> ligne(s) prête(s) à importer.</p>
+        ${IG_ORDRE.some((c) => res[c] && res[c].err.length) ? `<details><summary>Lignes ignorées (détail)</summary>${IG_ORDRE.filter((c) => res[c] && res[c].err.length).map((c) => `<p class="sm" style="margin:6px 0 2px"><b>${IG_LIB[c]}</b></p><ul class="sm">${res[c].err.slice(0, 15).map((x) => `<li>${esc(x)}</li>`).join("")}${res[c].err.length > 15 ? `<li>… et ${res[c].err.length - 15} autre(s)</li>` : ""}</ul>`).join("")}</details>` : ""}`;
+    } catch (er) { out.innerHTML = `<div class="card" style="border-color:var(--bad)">${esc(errMsg(er))}</div>`; plan = null; }
+  };
+  $("#igf", body).addEventListener("change", analyser); if ($("#igcy", body)) $("#igcy", body).addEventListener("change", analyser);
+  modal({ title: "Importer tout le classeur", body, wide: true, actions: [{ label: "Annuler" }, { label: "Tout importer", fn: async (close) => {
+    if (!plan) return toast("Choisissez d'abord un classeur valide", "bad");
+    const { cy, res, classesAuto } = plan, bilan = []; close();
+    const ecrire = async (c, ajout) => { if (!ajout.length) return 0; const r = await API.dataGet(cy, c); await API.dataSave(cy, c, [...r.payload, ...ajout], r.version); return ajout.length; };
+    try {
+      for (const c of IG_ORDRE) {
+        if (c === "eleves" && classesAuto.length) await ecrire("classes", classesAuto.map((n) => ({ id: uid(), nom: n, niveau: n.replace(/\s.*$/, "") })));
+        if (!res[c] || !res[c].ok.length) continue;
+        let ajout; if (c === "eleves") { const base = (await API.dataGet(cy, "eleves")).payload.filter((x) => !x._del); let seq = base.length; ajout = res[c].ok.map((x) => ({ id: uid(), ...COLL.eleves.finaliser(x, { length: seq++ }) })); }
+        else ajout = res[c].ok.map((x) => ({ id: uid(), ...(COLL[c].finaliser ? COLL[c].finaliser(x, { length: 0 }) : x) }));
+        bilan.push(`${await ecrire(c, ajout)} ${IG_LIB[c].toLowerCase()}`);
+      }
+      toast(bilan.length ? "Importé : " + bilan.join(", ") : "Rien à importer", bilan.length ? "ok" : "bad");
+    } catch (er) { toast((bilan.length ? "Déjà importé : " + bilan.join(", ") + ". " : "") + "Arrêt : " + errMsg(er), "bad"); }
+    await route();
+  } }] });
+};
+/* Bouton d'accès : barre d'outils des Classes (point de départ naturel), en conservant l'existant */
+{ const tb0 = COLL.classes.toolbar; COLL.classes.toolbar = (...a) => (tb0 ? tb0(...a) : "") + `<button class="btn line" data-act="ig-open">${ic("upload")} Importer tout le classeur</button>`; }
+/* ---------- Raccourcis clavier (ordinateur) ----------
+   Un seul écouteur global ; ne modifie aucun formulaire existant. Sans effet sur téléphone / écran verrouillé. */
+(() => {
+  const tape = (t) => !!t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+  const haut = () => { const l = document.querySelectorAll(".mback"); return l[l.length - 1] || null; };
+  const verrou = () => (typeof estVerrouille === "function" && estVerrouille());
+  const bouton = (m) => { const b = $$(".mf .btn", m); return b[b.length - 1] || null; };
+  let chaine = null, g = 0;
+  const AIDE = [["Échap", "Ferme la fenêtre ouverte (demande confirmation si vous avez commencé à saisir)"], ["Entrée", "Valide le formulaire ou la confirmation simple"], ["Ctrl + Entrée", "Enregistre et rouvre un formulaire vierge pour l'élément suivant (matière, période, classe… conservées) ; fonctionne aussi dans un champ texte long"], ["/", "Recherche globale (ouvre l'accueil si besoin)"], ["N", "Ajouter (sur la page en cours)"], ["I", "Importer (sur la page en cours ; sur l'accueil : importer les informations de l'école)"], ["G puis T / E / N / F", "Aller au Tableau de bord / Élèves / Notes / Frais"], ["Alt + L", "Verrouiller l'écran tout de suite"], ["?", "Afficher cette aide"]];
+  function aide() { if (haut()) return; modal({ title: "Raccourcis clavier", body: `<table class="t"><tbody>${AIDE.map(([k, d]) => `<tr><td style="white-space:nowrap"><kbd style="border:1px solid var(--line,#ccc);border-radius:6px;padding:2px 8px;font-weight:700">${esc(k)}</kbd></td><td>${esc(d)}</td></tr>`).join("")}</tbody></table><p class="mut sm" style="margin-bottom:0">Les touches simples (N, I, /, G, ?) ne fonctionnent que si vous n'êtes pas en train de saisir du texte.</p>`, actions: [{ label: "Fermer" }] }); }
+  const aller = (code) => { const m = MODULES.find((x) => x.code === code); if (code === "frais") { if (["frais", "finances"].some((c) => ST.perms && ST.perms[c] && ST.perms[c].read)) location.hash = "#/app/frais"; return; } if (m && ST.perms && ST.perms[code] && ST.perms[code].read) location.hash = "#" + modLink(m); };
+  /* Ctrl+Entrée : enregistrer puis rouvrir un formulaire d'ajout prérempli (valeurs répétitives conservées) */
+  function enchainer(m, form) {
+    const h = ($(".mh h3", m) || {}).textContent || ""; if (!/^Ajouter/.test(h)) return false;
+    const garder = {}; ["matiere", "periode", "classe", "categorie", "date", "type", "statut"].forEach((n) => { const el = form.elements[n]; if (el && el.type !== "checkbox" && el.value) garder[n] = el.value; });
+    const add = $("[data-act=cy-add]"); if (!add) return false; const t0 = Date.now(); clearInterval(chaine);
+    chaine = setInterval(() => {
+      if (Date.now() - t0 > 8000) return clearInterval(chaine);
+      if (document.body.contains(m)) { if ($(".f.bad", m) || (($("[data-top]", m) || {}).textContent || "").trim()) clearInterval(chaine); return; }   // refus de validation : on s'arrête
+      clearInterval(chaine); setTimeout(() => { const a = $("[data-act=cy-add]"); if (!a || haut()) return; a.click();
+        setTimeout(() => { const nm_ = haut(); if (!nm_) return; const f = $("form", nm_); if (!f) return; Object.entries(garder).forEach(([k, v]) => { if (f.elements[k]) f.elements[k].value = v; });
+          const vide = $$("input:not([type=checkbox]),select,textarea", f).find((x) => !x.value); (vide || $("input,select,textarea", f)).focus(); }, 90); }, 120);
+    }, 100);
+    return true;
+  }
+  document.addEventListener("input", (ev) => { const m = ev.target.closest && ev.target.closest(".mback"); if (m && ev.target.type !== "file") m.dataset.dirty = "1"; }, true);
+  document.addEventListener("keydown", (ev) => {
+    if (ev.isComposing || ev.defaultPrevented || verrou() || !document.body) return;
+    const m = haut(); let t = ev.target;
+    if (ev.key === "Escape") {
+      if (!m) return; ev.preventDefault(); clearInterval(chaine);
+      const fermer = () => { const x = $("[data-x]", m); x && x.click(); };
+      if (m.dataset.dirty && $("form", m)) { confirmBox("Vous avez commencé à saisir des informations. Fermer sans enregistrer ?", () => fermer(), { title: "Abandonner la saisie ?", yes: "Fermer sans enregistrer", danger: true }); } else fermer(); return;
+    }
+    if (ev.key === "Enter" && m) {
+      const f = $("form", m), b = bouton(m), ok = b && !b.disabled; if (!m.contains(t)) { ev.preventDefault(); t = document.body; }   // focus resté sur la page derrière : Entrée ne doit pas la déclencher
+      if (ev.ctrlKey || ev.metaKey) { if (f && ok) { ev.preventDefault(); const c = t.closest && t.closest("form") === f && enchainer(m, f); b.click(); void c; } return; }
+      if (tape(t) && t.tagName === "INPUT" && !/^(checkbox|radio|file|button|submit|range)$/.test(t.type) && f && ok) { ev.preventDefault(); b.click(); return; }
+      if (!f && ok && !tape(t) && t.tagName !== "BUTTON" && !$("input,select,textarea", m) && !b.classList.contains("bad")) { ev.preventDefault(); b.click(); }
+      return;
+    }
+    if (m || tape(t)) return;
+    if (ev.altKey && !ev.ctrlKey && !ev.metaKey && ev.key.toLowerCase() === "l") { if (ST.user && typeof verrouiller === "function") { ev.preventDefault(); verrouiller(); } return; }
+    if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
+    const k = ev.key, ge = g && Date.now() - g < 1500; g = 0;
+    if (ge) { const c = { t: "tableau", e: "eleves", n: "notes", f: "frais" }[k.toLowerCase()]; if (c) { ev.preventDefault(); aller(c); } return; }
+    if (k === "g" || k === "G") { g = Date.now(); return; }
+    if (k === "/") { ev.preventDefault(); const f = (s) => { s.focus(); s.select && s.select(); }, s = $("#gs"); if (s) return f(s); if (!ST.user) return; location.hash = "#/app"; let n = 0; const iv = setInterval(() => { const x = $("#gs"); if (x) { clearInterval(iv); f(x); } else if (++n > 20) clearInterval(iv); }, 100); return; }
+    if (k === "?") { ev.preventDefault(); aide(); return; }
+    if (k === "n" || k === "N") { const a = $("[data-act=cy-add]"); if (a && !a.disabled) { ev.preventDefault(); a.click(); } return; }
+    if (k === "i" || k === "I") { const a = $("[data-act=im-open]") || $("[data-act=ig-open]"); if (a && !a.disabled) { ev.preventDefault(); a.click(); } }
+  });
+  /* Astuce affichée une seule fois par navigateur, à la première ouverture d'une fenêtre */
+  try { if (!localStorage.getItem("gs_tip_kbd")) new MutationObserver((l, ob) => { if (document.querySelector(".mback") && !verrou() && window.matchMedia("(pointer:fine)").matches) { try { localStorage.setItem("gs_tip_kbd", "1"); } catch (_) {} toast("Astuce : Échap ferme · Entrée valide · Ctrl+Entrée enregistre et continue · ? pour tous les raccourcis", ""); ob.disconnect(); } }).observe(document.body, { childList: true }); } catch (_) { /* facultatif */ }
+})();
 /* ======================================================================
    LOT 7 — Cycle « Technique & Professionnel » (PRO) + réglages internationaux
    Filières / spécialités (CAP, BEP, BT, Bac Pro), matières théoriques / TP,
