@@ -2485,8 +2485,8 @@ do $$
 begin
   if to_regclass('storage.buckets') is not null and to_regclass('storage.objects') is not null then
     insert into storage.buckets(id, name, public, file_size_limit, allowed_mime_types)
-    values ('logos-ecoles', 'logos-ecoles', false, 2097152, array['image/png','image/jpeg','image/webp'])
-    on conflict (id) do update set file_size_limit = 2097152, allowed_mime_types = array['image/png','image/jpeg','image/webp'], public = false;
+    values ('logos-ecoles', 'logos-ecoles', false, 5242880, array['image/png','image/jpeg','image/webp'])
+    on conflict (id) do update set file_size_limit = 5242880, allowed_mime_types = array['image/png','image/jpeg','image/webp'], public = false;
     drop policy if exists logos_lecture  on storage.objects;
     drop policy if exists logos_ecriture on storage.objects;
     drop policy if exists logos_maj      on storage.objects;
@@ -3318,3 +3318,35 @@ begin
     'config',    (select e from cycle_data d, jsonb_array_elements(d.payload) e where d.tenant_id = p_tenant and d.cycle = v_cy and d.collection = 'portail' and e->>'kind' = 'config' limit 1),
     'demandes',  (select coalesce(jsonb_agg(e), '[]') from cycle_data d, jsonb_array_elements(d.payload) e where d.tenant_id = p_tenant and d.cycle = v_cy and d.collection = 'portail' and lower(e->>'eleve') = v_nom and e->>'kind' is null and (e->>'_del') is distinct from 'true'));
 end $$;
+-- ============================================================================
+--  LOT 12 — Durée maximale de session (déconnexion complète programmable)
+--  Réglable par le propriétaire dans Super-Admin > Paramètres globaux.
+--  0 = illimitée. Idempotent : peut être exécuté plusieurs fois.
+-- ============================================================================
+alter table saas_settings add column if not exists session_max_heures integer not null default 24
+  check (session_max_heures between 0 and 720);
+
+create or replace function get_public_config() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object(
+    'inscription_ouverte', s.inscription_ouverte,
+    'essai_actif', s.essai_actif,
+    'essai_duree_jours', s.essai_duree_jours,
+    'mode_maintenance', s.mode_maintenance,
+    'maintenance_message', s.maintenance_message,
+    'banniere', case when s.banniere_active
+                     then jsonb_build_object('texte', s.banniere_texte, 'type', s.banniere_type) end,
+    'devise_facturation', s.devise_facturation,
+    'session_max_heures', s.session_max_heures,
+    'pays', (select coalesce(jsonb_agg(jsonb_build_object('code', code_pays, 'nom', nom, 'indicatif', indicatif,
+                    'devise', devise, 'fuseau', fuseau) order by nom), '[]'::jsonb) from pays_devises where est_actif),
+    'devises', (select coalesce(jsonb_agg(jsonb_build_object('code', code, 'nom', nom, 'symbole', symbole,
+                    'decimales', decimales, 'taux_pour_1_xof', taux_pour_1_xof) order by code), '[]'::jsonb) from devises where est_actif),
+    'tarifs', (select coalesce(jsonb_agg(jsonb_build_object('code', code, 'libelle', libelle, 'description', description,
+                    'cycles', cycles_inclus, 'prix_mensuel', prix_mensuel, 'prix_trimestriel', prix_trimestriel,
+                    'prix_annuel', prix_annuel, 'devise', devise, 'max_eleves', max_eleves,
+                    'max_comptes_personnel', max_comptes_personnel, 'commandable', commandable) order by ordre), '[]'::jsonb)
+               from tarifs_cycles where est_actif)
+  ) from saas_settings s where s.id = 1;
+$$;
+grant execute on function get_public_config() to anon, authenticated;

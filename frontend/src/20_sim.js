@@ -51,7 +51,7 @@ const Sim = (() => {
   async function seed() {
     const R = REF(), n = new Date();
     S = { v: 3, roles: [], rperms: [], uperms: [], regles: [], verrous: [], approb: [], anomalies: [], nint: [], offsetMs: 0, session: null, ...R, seq: 1,
-      settings: { otp_obligatoire: false, otp_validite_minutes: 10, inscription_ouverte: true, essai_actif: true, essai_duree_jours: 14, alerte_seuil_1: 7, alerte_seuil_2: 2, delai_grace_jours: 0, mode_maintenance: false, maintenance_message: "Maintenance en cours, merci de revenir dans quelques instants.", banniere_active: false, banniere_texte: "", banniere_type: "info", devise_facturation: "XOF" },
+      settings: { otp_obligatoire: false, otp_validite_minutes: 10, inscription_ouverte: true, essai_actif: true, essai_duree_jours: 14, session_max_heures: 24, alerte_seuil_1: 7, alerte_seuil_2: 2, delai_grace_jours: 0, mode_maintenance: false, maintenance_message: "Maintenance en cours, merci de revenir dans quelques instants.", banniere_active: false, banniere_texte: "", banniere_type: "info", devise_facturation: "XOF" },
       promos: [{ code: "BIENVENUE10", description: "10 % de remise de bienvenue", type: "POURCENTAGE", valeur: 10, debut: null, fin: null, max_utilisations: 100, nb_utilisations: 3, cycles_applicables: null, periodes_applicables: null, premier_achat_seulement: false, une_fois_par_ecole: true, est_actif: true },
         { code: "RENTREE20000", description: "20 000 FCFA offerts, premier achat", type: "MONTANT", valeur: 20000, debut: null, fin: null, max_utilisations: null, nb_utilisations: 0, cycles_applicables: null, periodes_applicables: ["ANNUEL"], premier_achat_seulement: true, une_fois_par_ecole: true, est_actif: true }],
       users: [], superAdmins: [], tenants: [], cycles: [], profiles: [], abos: [], notifs: [], audit: [], essais: {}, cycleData: {} };
@@ -93,9 +93,9 @@ const Sim = (() => {
     // Données métier d'exemple (Baobabs)
     const D = (cy, coll, items) => { S.cycleData[baob.id + "|" + cy + "|" + coll] = { payload: items, version: 1 }; };
     D("FONDAMENTAL", "classes", [{ id: uid(), nom: "6ème A", niveau: "6" }, { id: uid(), nom: "7ème B", niveau: "7" }, { id: uid(), nom: "9ème A", niveau: "9" }]);
-    D("FONDAMENTAL", "eleves", [["DIALLO", "Fanta", "F", "6ème A"], ["TRAORÉ", "Moussa", "M", "6ème A"], ["KEÏTA", "Awa", "F", "7ème B"], ["COULIBALY", "Ibrahim", "M", "7ème B"], ["SANOGO", "Mariam", "F", "9ème A"], ["DEMBÉLÉ", "Sidi", "M", "9ème A"]].map(([nom, pre, sexe, classe]) => ({ id: uid(), nom: nom + " " + pre, sexe, classe })));
+    D("FONDAMENTAL", "eleves", [["DIALLO", "Fanta", "F", "6ème A"], ["TRAORÉ", "Moussa", "M", "6ème A"], ["KEÏTA", "Awa", "F", "7ème B"], ["COULIBALY", "Ibrahim", "M", "7ème B"], ["SANOGO", "Mariam", "F", "9ème A"], ["DEMBÉLÉ", "Sidi", "M", "9ème A"]].map(([nom, pre, sexe, classe], k) => ({ id: uid(), nom: nom + " " + pre, sexe, classe, matricule: "2026-" + String(k + 1).padStart(4, "0"), tel: "+22370" + String(10000 + k + 1).slice(-4) + "00", qr: Array.from(crypto.getRandomValues(new Uint8Array(24)), (b) => "23456789abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ"[b % 56]).join("") })));
     D("LYCEE", "classes", [{ id: uid(), nom: "11ème TSE", niveau: "11" }, { id: uid(), nom: "Terminale TSS", niveau: "12" }]);
-    D("LYCEE", "eleves", [["MAÏGA", "Oumou", "F", "11ème TSE"], ["CISSÉ", "Adama", "M", "11ème TSE"], ["TOURÉ", "Kadiatou", "F", "Terminale TSS"], ["BAGAYOKO", "Salif", "M", "Terminale TSS"]].map(([nom, pre, sexe, classe]) => ({ id: uid(), nom: nom + " " + pre, sexe, classe })));
+    D("LYCEE", "eleves", [["MAÏGA", "Oumou", "F", "11ème TSE"], ["CISSÉ", "Adama", "M", "11ème TSE"], ["TOURÉ", "Kadiatou", "F", "Terminale TSS"], ["BAGAYOKO", "Salif", "M", "Terminale TSS"]].map(([nom, pre, sexe, classe], k) => ({ id: uid(), nom: nom + " " + pre, sexe, classe, matricule: "2026-" + String(k + 101).padStart(4, "0"), tel: "+22370" + String(10000 + k + 101).slice(-4) + "00", qr: Array.from(crypto.getRandomValues(new Uint8Array(24)), (b) => "23456789abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ"[b % 56]).join("") })));
     D("FONDAMENTAL", "finances", [{ id: uid(), libelle: "Scolarité octobre", montant: 850000, type: "Recette" }, { id: uid(), libelle: "Salaires enseignants", montant: 520000, type: "Dépense" }]);
     D("LYCEE", "notes", [{ id: uid(), eleve: "MAÏGA Oumou", matiere: "Mathématiques", note: 15 }, { id: uid(), eleve: "CISSÉ Adama", matiere: "Mathématiques", note: 12.5 }]);
     { // Petites données d'exemple — cycle Petite enfance
@@ -161,6 +161,12 @@ const Sim = (() => {
         S.rperms.filter((x) => x.module === ref).forEach((x) => { if (!S.rperms.find((y) => y.role_id === x.role_id && y.module === c)) S.rperms.push({ ...x, module: c }); });
       }); S.mig = 6; ch = true;
     }
+    if (S.mig < 7) {   // Lot 17 : agenda, annonces, devoirs, infirmerie, rattrapages — droits copiés du module de référence
+      Object.entries(MOD_REF).forEach(([c, ref]) => {
+        S.perms.filter((x) => x.collection === ref).forEach((x) => { if (!S.perms.find((y) => y.role === x.role && y.collection === c)) S.perms.push({ ...x, collection: c }); });
+        S.rperms.filter((x) => x.module === ref).forEach((x) => { if (!S.rperms.find((y) => y.role_id === x.role_id && y.module === c)) S.rperms.push({ ...x, module: c }); });
+      }); S.mig = 7; ch = true;
+    }
     if (ch) save();
   }
   const EXTRA_DEVISES = [["GBP","Livre sterling","£",2,0.00134],["NGN","Naira nigérian","₦",2,2.55],["GHS","Cedi ghanéen","GH₵",2,0.0265],["DZD","Dinar algérien","DA",2,0.228],["TND","Dinar tunisien","DT",3,0.00528],["CDF","Franc congolais","FC",2,4.8],["EGP","Livre égyptienne","E£",2,0.083],["MRU","Ouguiya mauritanien","UM",2,0.068],["GMD","Dalasi gambien","D",2,0.115],["LRD","Dollar libérien","L$",2,0.31],["SLE","Leone sierra-léonais","Le",2,0.0385],["RWF","Franc rwandais","FRw",0,2.3],["KES","Shilling kényan","KSh",2,0.22],["ZAR","Rand sud-africain","R",2,0.031],["MGA","Ariary malgache","Ar",0,7.7],["BRL","Réal brésilien","R$",2,0.0092],["INR","Roupie indienne","₹",2,0.14],["CNY","Yuan renminbi","¥",2,0.0123],["AED","Dirham des Émirats","AED",2,0.0062],["TRY","Livre turque","₺",2,0.058],["HTG","Gourde haïtienne","G",2,0.22],["LBP","Livre libanaise","LL",0,152],["XPF","Franc CFP","F",0,0.182],["KMF","Franc comorien","CF",0,0.75],["DJF","Franc djiboutien","Fdj",0,0.30]];
@@ -168,11 +174,26 @@ const Sim = (() => {
   /* ---------- Accès publics (Lot 8) ---------- */
   const telN = (t) => String(t || "").replace(/\D/g, "").slice(-8);
   function ajouterEl(tid, cycle, coll, item) { const k = tid + "|" + cycle + "|" + coll, r = S.cycleData[k]; if (r) { r.payload.push(item); r.version++; } else S.cycleData[k] = { payload: [item], version: 1 }; }
+  /* Lot 13 — portail : mot de passe créé par le parent, session à jeton, limites par compte / appareil (simulation fidèle au SQL) */
+  const pmat = (m) => String(m || "").trim().toLowerCase();
+  const hmdp = (m, mdp) => { let h = 5381; const t = "gs|" + pmat(m) + "|" + mdp; for (let i = 0; i < t.length; i++) h = ((h * 33) ^ t.charCodeAt(i)) >>> 0; return "sim$" + h.toString(36); };
+  const jeton = () => { const b = new Uint8Array(32); crypto.getRandomValues(b); return "tok:" + Array.from(b, (x) => x.toString(16).padStart(2, "0")).join(""); };
+  const trouveEleve = (tid, mat, parQr) => { for (const c of S.cycles.filter((x) => x.tenant_id === tid && access(tid, x.cycle))) { const r = S.cycleData[tid + "|" + c.cycle + "|eleves"]; const el = r && r.payload.find((x) => !x._del && (parQr ? x.qr && x.qr === mat : pmat(x.matricule) === pmat(mat))); if (el) return { cycle: c.cycle, eleve: el }; } return null; };
+  function portailGarde(tid, mat) { const m = pmat(mat), t = Date.now(); S.portailEssais = (S.portailEssais || []).filter((x) => x.at > t - 3600e3); const n = (cle, ms) => S.portailEssais.filter((x) => x.tid === tid && x.cle === cle && x.at > t - ms).length; if (n("ai:" + m, 900e3) >= 6 || n("a:" + m, 3600e3) >= 30) throw E("TROP_ESSAIS", "Trop de tentatives. Réessayez plus tard."); }
+  function portailEchec(tid, mat) { const m = pmat(mat); S.portailEssais = S.portailEssais || []; ["ai:" + m, "a:" + m].forEach((cle) => S.portailEssais.push({ tid, cle, at: Date.now() })); save(); }
+  const mdpOk = (m) => typeof m === "string" && m.length >= 8 && m.length <= 72 && /[A-Za-z]/.test(m) && /\d/.test(m);
+  function portailSession(tid, mat) { S.portailSessions = (S.portailSessions || []).filter((x) => x.exp > Date.now()); const j = jeton(); S.portailSessions.push({ j, tid, mat: pmat(mat), exp: Date.now() + 12 * 3600e3 }); save(); return { jeton: j, expire: new Date(Date.now() + 12 * 3600e3).toISOString() }; }
+  function examSession(tok) { const x = (S.examSessions || []).find((q) => q.token === tok); if (!x) throw E("LIEN_INVALIDE", "Lien invalide"); if (x.ferme || new Date(x.expire) < now()) throw E("SEANCE_CLOSE", "Séance terminée"); return x; }
+  function examEnregistrer(x, code, source) {
+    const c = String(code || "").trim(); if (!c || c.length > 80) return { statut: "INCONNU" };
+    const r = S.cycleData[x.tenant_id + "|" + x.cycle + "|eleves"], el = r && r.payload.find((q) => !q._del && (q.qr === c || pmat(q.matricule) === pmat(c))); if (!el) return { statut: "INCONNU" };
+    S.examScans = S.examScans || []; const hors = x.classes.length > 0 && !x.classes.some((k) => String(k).toLowerCase() === String(el.classe || "").toLowerCase()), deja = S.examScans.some((q) => q.session_id === x.id && q.matricule === pmat(el.matricule));
+    if (!deja) { S.examScans.push({ session_id: x.id, matricule: pmat(el.matricule), nom: el.nom, classe: el.classe || null, hors_liste: hors, source, at: iso(now()) }); save(); }
+    return { statut: deja ? "DEJA" : hors ? "HORS_LISTE" : "OK", nom: el.nom, classe: el.classe, matricule: el.matricule, photo: el.photo && el.photo.length < 60000 ? el.photo : null };
+  }
   function portailIdent(tid, mat, tel) {
-    S.portailEssais = (S.portailEssais || []).filter((x) => x.at > Date.now() - 3600e3); const cle = "p:" + String(mat || "").trim().toLowerCase();
-    if (S.portailEssais.filter((x) => x.tid === tid && x.cle === cle).length >= 10) throw E("TROP_ESSAIS", "Trop de tentatives. Réessayez dans une heure.");
-    for (const c of S.cycles.filter((x) => x.tenant_id === tid && access(tid, x.cycle))) { const r = S.cycleData[tid + "|" + c.cycle + "|eleves"]; const el = r && r.payload.find((x) => !x._del && String(x.matricule || "").trim().toLowerCase() === String(mat || "").trim().toLowerCase() && telN(tel).length >= 6 && telN(x.tel) === telN(tel)); if (el) return { cycle: c.cycle, eleve: el }; }
-    S.portailEssais.push({ tid, cle, at: Date.now() }); save(); return null;
+    if (!String(tel || "").startsWith("tok:")) return null;
+    const ok = (S.portailSessions || []).some((x) => x.j === tel && x.tid === tid && x.mat === pmat(mat) && x.exp > Date.now()); return ok ? trouveEleve(tid, mat) : null;
   }
   function portailDonnees(tid, r) {
     const L = (c, f) => ((S.cycleData[tid + "|" + r.cycle + "|" + c] || { payload: [] }).payload.filter((x) => !x._del && f(x))), nom = String(r.eleve.nom).toLowerCase(), cl = String(r.eleve.classe || "").toLowerCase(), t = S.tenants.find((x) => x.id === tid);
@@ -358,6 +379,8 @@ const Sim = (() => {
   }
   function echouer(aboId, statut) { const a = S.abos.find((x) => x.id === aboId); if (a && a.statut === "EN_ATTENTE") { a.statut = statut; audit(a.tenant_id, "PAIEMENT_" + statut, "abonnements", a.id, {}, "WEBHOOK"); } }
 
+  function nvInit() { if (S.nouveautes) return; S.nouveautes = [{ id: 1, version: "2026.12", titre: "Grande mise à jour : portail parents sécurisé, cartes QR, studio de documents, examens et plus", resume: "Cette version apporte de nouveaux outils pour la direction, les surveillants et les familles. Vos données existantes ne sont pas modifiées.", important: true, actif: true, publie_le: iso(now()),
+    points: ["Portail parents : chaque famille crée son propre mot de passe ; connexion rapide en scannant le QR de la carte scolaire.", "Studio de documents : choisissez le modèle, les couleurs et la police de vos bulletins, relevés et cartes scolaires, ou importez votre propre modèle.", "Appel et listes de présence : appel rapide par classe, feuilles d'appel, listes d'émargement et rapports d'assiduité imprimables.", "Présence aux examens par QR : envoyez un lien au surveillant ; chaque scan est rattaché à la classe de l'élève et vous obtenez les listes par classe.", "Scanner de carte : le personnel vérifie l'identité d'un élève en scannant sa carte.", "Paiement manuel (Mobile Money, espèces) en complément du paiement en ligne.", "Photos et logos jusqu'à 5 Mo."] }]; }
   function creerCommande(tid, userId, cycles, periode, promo) {
     const t = tenant(tid); if (!t) throw E("ECOLE_INTROUVABLE");
     if (t.statut === "archive") throw E("ECOLE_ARCHIVEE", "École archivée : contactez le support");
@@ -383,16 +406,17 @@ const Sim = (() => {
     async login(email, pw) {
       const u = S.users.find((x) => x.email === String(email).trim().toLowerCase());
       if (!u || (await hash(pw, u.salt)) !== u.hash) throw E("IDENTIFIANTS_INVALIDES");
-      S.session = { user_id: u.id, email: u.email }; save(); return { id: u.id, email: u.email };
+      S.session = { user_id: u.id, email: u.email }; save(); try { sessionStorage.setItem("gs_session_start", String(Date.now())); } catch (_) {} return { id: u.id, email: u.email };
     },
-    async logout() { S.session = null; save(); },
+    async logout() { S.session = null; save(); try { sessionStorage.removeItem("gs_session_start"); } catch (_) {} },
+    async verifierMotDePasse(email, pw) { const u = S.users.find((x) => x.email === String(email).trim().toLowerCase()); return !!u && (await hash(pw, u.salt)) === u.hash; },
     async definirMotDePasse() { return true; },   // simulation : rien à enregistrer
     async restore() { return S.session ? { id: S.session.user_id, email: S.session.email } : null; },
 
     /* ----- Public ----- */
     async getConfig() {
       const s = S.settings;
-      return { inscription_ouverte: s.inscription_ouverte, essai_actif: s.essai_actif, essai_duree_jours: s.essai_duree_jours, mode_maintenance: s.mode_maintenance, maintenance_message: s.maintenance_message,
+      return { inscription_ouverte: s.inscription_ouverte, essai_actif: s.essai_actif, essai_duree_jours: s.essai_duree_jours, session_max_heures: s.session_max_heures, mode_maintenance: s.mode_maintenance, maintenance_message: s.maintenance_message,
         banniere: s.banniere_active ? { texte: s.banniere_texte, type: s.banniere_type } : null, devise_facturation: s.devise_facturation,
         pays: clone(S.pays.filter((p) => p.est_actif)), devises: clone(S.devises.filter((d) => d.est_actif)), tarifs: clone(S.tarifs.filter((t) => t.est_actif)) };
     },
@@ -409,6 +433,29 @@ const Sim = (() => {
       ajouterEl(tid, cycle, "preinscriptions", { id: uid(), nom: String(d.nom).slice(0, 120), naissance: d.naissance || "", classe: d.classe || "", parent: d.parent || "", tel: d.tel || "", email: d.email || "", statut: "Nouvelle", source: "formulaire public", date: iso(now()).slice(0, 10) });
       save(); return { ok: true };
     },
+    async portailStatut(tid, mat) { portailGarde(tid, mat); const r = trouveEleve(tid, mat); if (r && !(S.portailComptes || {})[tid + "|" + pmat(mat)]) return { mode: "activation" }; if (!r) portailEchec(tid, mat); return { mode: "mdp" }; },
+    async portailActiver(tid, mat, tel, mdp) {
+      portailGarde(tid, mat); if (!mdpOk(mdp)) return { erreur: "MDP_FAIBLE" }; const r = trouveEleve(tid, mat);
+      if (!r || telN(tel).length < 6 || telN(r.eleve.tel) !== telN(tel)) { portailEchec(tid, mat); return { erreur: "IDENTIFIANTS_INVALIDES" }; }
+      S.portailComptes = S.portailComptes || {}; const k = tid + "|" + pmat(mat); if (S.portailComptes[k]) return { erreur: "COMPTE_DEJA_ACTIVE" };
+      S.portailComptes[k] = { h: hmdp(mat, mdp), depuis: iso(now()) }; audit(tid, "PORTAIL_COMPTE_ACTIVE", "portail", pmat(mat), {}, "SYSTEME"); return portailSession(tid, mat);
+    },
+    async portailConnexion(tid, mat, mdp) { portailGarde(tid, mat); const c = (S.portailComptes || {})[tid + "|" + pmat(mat)]; if (!c || c.h !== hmdp(mat, mdp || "")) { portailEchec(tid, mat); return { erreur: "IDENTIFIANTS_INVALIDES" }; } return portailSession(tid, mat); },
+    async portailResoudreQr(tid, cle) { const r = String(cle || "").length >= 16 ? trouveEleve(tid, cle, true) : null; if (!r) return { erreur: "QR_INVALIDE" }; return { matricule: r.eleve.matricule, nom: r.eleve.nom, mode: (S.portailComptes || {})[tid + "|" + pmat(r.eleve.matricule)] ? "mdp" : "activation" }; },
+    async portailDeconnexion(jt) { S.portailSessions = (S.portailSessions || []).filter((x) => x.j !== jt); save(); },
+    async portailReinitialiser(mat) { const p = prof(); if (!p || !(p.role === "DIRECTEUR" || permOf(p, "portail", "update"))) throw E("ACCES_REFUSE", "Droit insuffisant"); delete (S.portailComptes || {})[p.tenant_id + "|" + pmat(mat)]; S.portailSessions = (S.portailSessions || []).filter((x) => !(x.tid === p.tenant_id && x.mat === pmat(mat))); audit(p.tenant_id, "PORTAIL_MDP_REINITIALISE", "portail", pmat(mat), {}); save(); return { ok: true }; },
+    async portailComptes() { const p = prof(); if (!p || !(p.role === "DIRECTEUR" || permOf(p, "portail", "read"))) throw E("ACCES_REFUSE", "Droit insuffisant"); return Object.entries(S.portailComptes || {}).filter(([k]) => k.startsWith(p.tenant_id + "|")).map(([k, v]) => ({ matricule: k.split("|")[1], depuis: v.depuis })); },
+    /* Lot 15 — présence aux examens par QR (simulation fidèle au SQL) */
+    async examCreer(cycle, titre, date, salle, classes, heures) { const p = prof(); if (!p || !(p.role === "DIRECTEUR" || permOf(p, "examens", "create"))) throw E("ACCES_REFUSE", "Droit insuffisant"); if (!access(p.tenant_id, cycle)) throw E("ABONNEMENT_INACTIF");
+      const b = new Uint8Array(24); crypto.getRandomValues(b); const tok = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join(""); S.examSessions = S.examSessions || [];
+      const s = { id: uid(), tenant_id: p.tenant_id, cycle, titre: String(titre || "").trim(), date: date || iso(now()).slice(0, 10), salle: salle || null, classes: classes || [], token: tok, ferme: false, expire: iso(+now() + Math.max(1, Math.min(heures || 12, 72)) * 3600e3), cree_le: iso(now()) };
+      if (s.titre.length < 2) throw E("TITRE_INVALIDE", "Intitulé trop court"); S.examSessions.push(s); audit(p.tenant_id, "EXAMEN_SEANCE_CREEE", "exam_sessions", s.id, { titre: s.titre, cycle }); save(); return { id: s.id, token: tok }; },
+    async examSessions() { const p = prof(); if (!p || !(p.role === "DIRECTEUR" || permOf(p, "examens", "read"))) throw E("ACCES_REFUSE", "Droit insuffisant"); return (S.examSessions || []).filter((x) => x.tenant_id === p.tenant_id).sort((a, b) => String(b.date).localeCompare(String(a.date))).map((x) => ({ ...x, ferme: x.ferme || new Date(x.expire) < now(), scans: (S.examScans || []).filter((c) => c.session_id === x.id).length })); },
+    async examEtat(id, ferme) { const p = prof(); if (!p || !(p.role === "DIRECTEUR" || permOf(p, "examens", "update"))) throw E("ACCES_REFUSE", "Droit insuffisant"); const x = (S.examSessions || []).find((q) => q.id === id && q.tenant_id === p.tenant_id); if (!x) return; x.ferme = !!ferme; if (!ferme && new Date(x.expire) < now()) x.expire = iso(+now() + 6 * 3600e3); audit(p.tenant_id, ferme ? "EXAMEN_SEANCE_FERMEE" : "EXAMEN_SEANCE_ROUVERTE", "exam_sessions", id, {}); save(); },
+    async examScans(id) { const p = prof(); if (!p || !(p.role === "DIRECTEUR" || permOf(p, "examens", "read"))) throw E("ACCES_REFUSE", "Droit insuffisant"); const x = (S.examSessions || []).find((q) => q.id === id && q.tenant_id === p.tenant_id); if (!x) return []; return (S.examScans || []).filter((c) => c.session_id === id).sort((a, b) => String(a.at).localeCompare(String(b.at))); },
+    async examDirection(id, mat, present) { const p = prof(); if (!p || !(p.role === "DIRECTEUR" || permOf(p, "examens", "update"))) throw E("ACCES_REFUSE", "Droit insuffisant"); const x = (S.examSessions || []).find((q) => q.id === id && q.tenant_id === p.tenant_id); if (!x) throw E("INTROUVABLE"); if (present) return examEnregistrer(x, mat, "direction"); S.examScans = (S.examScans || []).filter((c) => !(c.session_id === id && c.matricule === pmat(mat))); save(); return { statut: "RETIRE" }; },
+    async examSurvOuvrir(tok) { const x = examSession(tok); const t = tenant(x.tenant_id); return { ecole: t.nom_ecole, titre: x.titre, date: x.date, salle: x.salle, classes: x.classes, expire: x.expire, scans: (S.examScans || []).filter((c) => c.session_id === x.id).sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 400) }; },
+    async examSurvScanner(tok, code, manuel) { const x = examSession(tok); return examEnregistrer(x, code, manuel ? "manuel" : "qr"); },
     async portailConsulter(tid, mat, tel) { const r = portailIdent(tid, mat, tel); if (!r) return { erreur: "IDENTIFIANTS_INVALIDES" }; return portailDonnees(tid, r); },
     async portailPayer(tid, mat, tel, montant) {
       const r = portailIdent(tid, mat, tel); if (!r) throw E("IDENTIFIANTS_INVALIDES", "Matricule ou téléphone incorrect"); const t = tenant(tid), m = Math.round(Number(montant));
@@ -494,7 +541,7 @@ const Sim = (() => {
       const t = tenant(p.tenant_id);
       const cycles = S.cycles.filter((c) => c.tenant_id === t.id).sort((a, b) => a.cycle.localeCompare(b.cycle)).map((c) => ({ cycle: c.cycle, libelle: c.libelle || null, est_actif: c.est_actif, expire_le: c.expire_le, jours_restants: Math.max(0, Math.ceil((new Date(c.expire_le) - now()) / 864e5)), acces: access(t.id, c.cycle) && p.est_actif }));
       return { connecte: true, super_admin: !!ad, niveau, profil: { id: p.id, nom_complet: p.nom_complet, role: p.role, role_id: p.role_id || null, role_nom: p.role === "DIRECTEUR" ? "Directeur" : ((S.roles.find((r) => r.id === p.role_id) || {}).nom || ""), est_actif: p.est_actif, email: S.session.email },
-        ecole: { id: t.id, nom_ecole: t.nom_ecole, statut: t.statut, pays: t.pays, ville: t.ville, adresse: t.adresse, telephone: t.telephone, email_contact: t.email_contact, devise_affichage: t.devise_affichage, echelle_note_max: t.echelle_note_max, echelle_note_passage: t.echelle_note_passage, echelle_type: t.echelle_type || "NOMBRE", type_periode: t.type_periode || "TRIMESTRE", logo: t.logo || null, cachet: t.cachet || null, essai_fin: t.essai_fin, motif_suspension: t.motif_suspension },
+        ecole: { id: t.id, nom_ecole: t.nom_ecole, statut: t.statut, pays: t.pays, ville: t.ville, adresse: t.adresse, telephone: t.telephone, email_contact: t.email_contact, devise_affichage: t.devise_affichage, echelle_note_max: t.echelle_note_max, echelle_note_passage: t.echelle_note_passage, echelle_type: t.echelle_type || "NOMBRE", type_periode: t.type_periode || "TRIMESTRE", logo: t.logo || null, cachet: t.cachet || null, studio: t.studio || null, essai_fin: t.essai_fin, motif_suspension: t.motif_suspension },
         cycles, acces_modules: access(t.id) && p.est_actif, renouvellement_requis: t.statut === "suspendu" || (t.statut === "essai" && new Date(t.essai_fin) <= now()),
         limites: { comptes: limiteComptes(t.id) }, ...base, ...(p.support ? { support: true, renouvellement_requis: false, maintenance: false, banniere: null, acces_modules: true } : {}) };
     },
@@ -597,7 +644,7 @@ const Sim = (() => {
       if (!(mx > 0 && mx <= 1000) || !(ps >= 0 && ps <= mx)) throw E("ECHELLE_INVALIDE", "Échelle invalide : la note de passage doit être comprise entre 0 et la note maximale");
       ["nom_ecole", "ville", "adresse", "telephone", "email_contact", "devise_affichage", "langue", "fuseau"].forEach((k) => { if (k in patch) t[k] = patch[k]; });
       t.echelle_note_max = mx; t.echelle_note_passage = ps; if (patch.echelle_type) t.echelle_type = patch.echelle_type === "LETTRES" ? "LETTRES" : "NOMBRE"; if (patch.type_periode) t.type_periode = patch.type_periode === "SEMESTRE" ? "SEMESTRE" : "TRIMESTRE";
-      t.telephone_norm = normTel(t.telephone); t.email_norm = normEmail(t.email_contact); audit(t.id, "ECOLE_MODIFIEE", "tenants", t.id, patch, "UTILISATEUR"); save();
+      if ("studio" in patch) { if (p.role !== "DIRECTEUR") throw E("ACCES_REFUSE", "Réservé au directeur"); if (patch.studio && JSON.stringify(patch.studio).length > 450000) throw E("STUDIO_TROP_LOURD", "Modèle trop lourd"); t.studio = patch.studio || null; } t.telephone_norm = normTel(t.telephone); t.email_norm = normEmail(t.email_contact); audit(t.id, "ECOLE_MODIFIEE", "tenants", t.id, "studio" in patch ? { studio: true } : patch, "UTILISATEUR"); save();
     },
     async setCycleLibelle(cycle, libelle) {
       const p = needDir(); const c = S.cycles.find((x) => x.tenant_id === p.tenant_id && x.cycle === cycle); if (!c) throw E("CYCLE_INTROUVABLE");
@@ -605,7 +652,7 @@ const Sim = (() => {
     },
     async setCachet(dataUrl) {
       const p = needDir(); const t = tenant(p.tenant_id);
-      if (dataUrl) { if (!/^data:image\/(png|jpeg|webp);base64,/.test(dataUrl)) throw E("LOGO_INVALIDE", "Formats acceptés : PNG, JPEG, WebP"); if (dataUrl.length > 2.8e6) throw E("LOGO_TROP_LOURD", "Image trop lourde (2 Mo maximum)"); }
+      if (dataUrl) { if (!/^data:image\/(png|jpeg|webp);base64,/.test(dataUrl)) throw E("LOGO_INVALIDE", "Formats acceptés : PNG, JPEG, WebP"); if (dataUrl.length > 7e6) throw E("LOGO_TROP_LOURD", "Image trop lourde (5 Mo maximum)"); }
       t.cachet = dataUrl || null; audit(t.id, "CACHET_MODIFIE", "tenants", t.id, { supprime: !dataUrl }, "UTILISATEUR"); save();
     },
     /* ----- Contrôle interne ----- */
@@ -686,7 +733,7 @@ const Sim = (() => {
     notifsAbonner(cb) { BUS.push(cb); return () => { const i = BUS.indexOf(cb); if (i >= 0) BUS.splice(i, 1); }; },
     async setLogo(dataUrl) {
       const p = needDir(); const t = tenant(p.tenant_id);
-      if (dataUrl) { if (!/^data:image\/(png|jpeg|webp);base64,/.test(dataUrl)) throw E("LOGO_INVALIDE", "Formats acceptés : PNG, JPEG, WebP"); if (dataUrl.length > 2.8e6) throw E("LOGO_TROP_LOURD", "Logo trop lourd (2 Mo maximum)"); }
+      if (dataUrl) { if (!/^data:image\/(png|jpeg|webp);base64,/.test(dataUrl)) throw E("LOGO_INVALIDE", "Formats acceptés : PNG, JPEG, WebP"); if (dataUrl.length > 7e6) throw E("LOGO_TROP_LOURD", "Logo trop lourd (5 Mo maximum)"); }
       t.logo = dataUrl || null; audit(t.id, "LOGO_MODIFIE", "tenants", t.id, { supprime: !dataUrl }, "UTILISATEUR"); save();
     },
     async checkout({ cycles, periode, promo }) {
@@ -694,6 +741,36 @@ const Sim = (() => {
       const r = creerCommande(p.tenant_id, p.id, cycles, periode, promo); save(); return r;
     },
     async myPayments() { const p = prof(); if (!p || !["DIRECTEUR", "COMPTABLE"].includes(p.role)) return []; return clone(S.abos.filter((a) => a.tenant_id === p.tenant_id)).sort((a, b) => b.created_at.localeCompare(a.created_at)); },
+    /* ----- Lot 16 : paiement manuel (en complément de FedaPay), validé par le propriétaire ----- */
+    async paiementManuelInfos() { const p = prof(); if (!p) return null; const st = S.settings; return { actif: !!st.pm_actif, moyens: st.pm_actif ? clone(st.pm_moyens || []) : [], instructions: st.pm_actif ? st.pm_instructions || "" : "" }; },
+    async adm_pmConfig(actif, moyens, instructions) { needAdmin("OWNER"); moyens = moyens || [];
+      if (!Array.isArray(moyens) || moyens.length > 10 || moyens.some((m) => !m.operateur || String(m.numero || "").trim().length < 3)) throw E("MOYENS_INVALIDES", "Chaque moyen doit avoir un opérateur et un numéro");
+      if (actif && !moyens.length) throw E("AUCUN_MOYEN", "Ajoutez au moins un numéro de réception avant d'activer");
+      Object.assign(S.settings, { pm_actif: !!actif, pm_moyens: moyens.map((m) => ({ operateur: String(m.operateur).trim(), numero: String(m.numero).trim(), titulaire: String(m.titulaire || "").trim() })), pm_instructions: String(instructions || "").slice(0, 1500) }); save(); },
+    async demandeManuelle({ cycles, periode, promo, operateur, reference, expediteur, montant }) {
+      const p = prof(); if (!p || !["DIRECTEUR", "COMPTABLE"].includes(p.role)) throw E("ACCES_REFUSE", "Seul le directeur ou le comptable peut payer l'abonnement");
+      if (!S.settings.pm_actif) throw E("PAIEMENT_MANUEL_INACTIF", "Le paiement manuel n'est pas activé");
+      const ref = String(reference || "").trim(); if (ref.length < 3 || ref.length > 60) throw E("REFERENCE_INVALIDE", "Indiquez la référence de la transaction (3 caractères minimum)");
+      if (S.abos.filter((a) => a.tenant_id === p.tenant_id && a.source === "MANUEL" && a.statut === "EN_ATTENTE").length >= 3) throw E("TROP_DE_DEMANDES", "Trois demandes sont déjà en attente de validation");
+      if (S.abos.some((a) => a.source === "MANUEL" && String(a.reference_externe || "").toLowerCase() === ref.toLowerCase() && ["EN_ATTENTE", "PAYE"].includes(a.statut))) throw E("REFERENCE_DEJA_UTILISEE", "Cette référence a déjà été déclarée");
+      const t = tenant(p.tenant_id), cmd = calc(cycles, periode, promo, p.tenant_id), id = uid();
+      S.abos.push({ id, tenant_id: p.tenant_id, tenant_nom: t.nom_ecole, tarif_codes: cmd.tarif_codes, cycles: cmd.cycles, periode, mois: cmd.mois, montant_brut: cmd.montant_brut, remise: cmd.remise, montant: cmd.montant, devise: cmd.devise, promo_code: cmd.promo_code, source: "MANUEL", statut: "EN_ATTENTE",
+        merchant_reference: "MAN-" + id.replaceAll("-", ""), fedapay_transaction_id: null, paiement_url: null, reference_externe: ref, note: `Opérateur : ${operateur || "—"} · Expéditeur : ${expediteur || "—"} · Montant déclaré : ${montant || "—"}`, created_by: p.id, created_at: iso(now()), paye_le: null, debut_periode: null, fin_periode: null });
+      audit(p.tenant_id, "DEMANDE_PAIEMENT_MANUEL", "abonnements", id, { montant: cmd.montant, reference: ref }, "UTILISATEUR");
+      S.superAdmins.forEach((x) => nint(null, x.user_id, "INFO", "Demande de paiement manuel", `${t.nom_ecole} : ${cmd.montant} ${cmd.devise} (réf. ${ref})`, "#/admin/paiements-manuels"));
+      save(); return { id, montant: cmd.montant, devise: cmd.devise }; },
+    async annulerDemande(id) { const p = prof(); if (!p || !["DIRECTEUR", "COMPTABLE"].includes(p.role)) throw E("ACCES_REFUSE"); const a = S.abos.find((x) => x.id === id && x.tenant_id === p.tenant_id && x.source === "MANUEL" && x.statut === "EN_ATTENTE"); if (a) { a.statut = "ANNULE"; a.note = (a.note || "") + " · Annulée par l'école"; save(); } },
+    async adm_demandes() { needAdmin(); return clone(S.abos.filter((a) => a.source === "MANUEL")).sort((a, b) => b.created_at.localeCompare(a.created_at)); },
+    async adm_validerDemande(id) { needAdmin("OWNER"); const a = S.abos.find((x) => x.id === id && x.source === "MANUEL"); if (!a) throw E("DEMANDE_INTROUVABLE"); if (!["EN_ATTENTE", "PAYE"].includes(a.statut)) a.statut = "EN_ATTENTE"; const r = valider(id, null, { manuel: true }); save(); return r; },
+    async adm_refuserDemande(id, motif) { needAdmin("OWNER"); const a = S.abos.find((x) => x.id === id && x.source === "MANUEL" && x.statut === "EN_ATTENTE"); if (a) { a.statut = "ECHOUE"; a.note = (a.note || "") + " · Refusée : " + (String(motif || "").trim().slice(0, 200) || "paiement non retrouvé"); save(); } },
+    /* ----- Lot 16 : nouveautés ----- */
+    async nouveautes() { const p = prof(); if (!p) return []; nvInit(); const vu = (S.nvues || {})[p.id] || []; return clone(S.nouveautes.filter((n) => n.actif).sort((a, b) => b.publie_le.localeCompare(a.publie_le))).map((n) => ({ ...n, lu: vu.includes(n.id) })); },
+    async nouveautesLues() { const p = prof(); if (!p) return; nvInit(); S.nvues = S.nvues || {}; S.nvues[p.id] = S.nouveautes.filter((n) => n.actif).map((n) => n.id); save(); },
+    async adm_nouveautes() { needAdmin(); nvInit(); return clone(S.nouveautes).sort((a, b) => b.publie_le.localeCompare(a.publie_le)); },
+    async adm_publierNouveaute({ version, titre, resume, points, important }) { needAdmin("OWNER"); nvInit(); if (!String(version || "").trim() || String(titre || "").trim().length < 3) throw E("NOUVEAUTE_INVALIDE", "Version et titre requis"); const n = S.nouveautes.find((x) => x.version === String(version).trim()); const d = { version: String(version).trim(), titre: String(titre).trim(), resume: String(resume || "").slice(0, 600), points: (points || []).slice(0, 40), important: !!important, actif: true };
+      if (n) Object.assign(n, d); else S.nouveautes.push({ id: (S.nouveautes.reduce((m, x) => Math.max(m, x.id), 0)) + 1, publie_le: iso(now()), ...d }); save(); },
+    async adm_retirerNouveaute(id) { needAdmin("OWNER"); nvInit(); const n = S.nouveautes.find((x) => x.id === id); if (n) { n.actif = false; save(); } },
+    async annonceAccuser(cycle, id) { const p = prof(); if (!p || !(p.role === "DIRECTEUR" || permOf(p, "annonces", "read"))) throw E("ACCES_REFUSE"); const r = S.cycleData[p.tenant_id + "|" + cycle + "|annonces"]; if (!r) return; const x = r.payload.find((q) => q.id === id); if (!x) return; x.lectures = x.lectures || []; if (!x.lectures.some((l) => l.uid === p.id)) { x.lectures.push({ uid: p.id, nom: p.nom_complet, at: iso(now()) }); r.version++; save(); } },
     async myTenant() { const p = prof(); return p ? clone(tenant(p.tenant_id)) : null; },
 
     /* ----- Super-admin : lectures ----- */
@@ -743,6 +820,7 @@ const Sim = (() => {
     async adm_setSettings(patch) {
       needAdmin("OWNER"); const s = S.settings, p = { ...s, ...patch };
       if (!(p.essai_duree_jours >= 1 && p.essai_duree_jours <= 365)) throw E("DUREE_INVALIDE", "Durée d'essai : 1 à 365 jours");
+      if (!(p.session_max_heures >= 0 && p.session_max_heures <= 720)) throw E("DUREE_INVALIDE", "Durée de session : 0 à 720 heures (0 = illimitée)");
       if (!(p.alerte_seuil_1 > p.alerte_seuil_2 && p.alerte_seuil_2 > 0)) throw E("DUREE_INVALIDE", "Seuils d'alerte : le premier doit être supérieur au second");
       if (patch.otp_obligatoire && S.session) S.session.otp_ok = true;      // la session du propriétaire qui active reste valide
       Object.assign(s, p); audit(null, "ADMIN_PARAMETRES_MODIFIES", "saas_settings", 1, patch); save();

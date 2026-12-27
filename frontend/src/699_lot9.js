@@ -8,7 +8,7 @@
 /* ---- Portail : informations de paiement de l'école + e-mail automatique à la famille ---- */
 Object.assign(COLL.portail, {
   filtre: (x) => !x.kind,
-  toolbar: () => `<button class="btn line" data-act="po-lien">${ic("mail")} Lien du portail parents</button><button class="btn line" data-act="po-paie">${ic("coin")} Informations de paiement</button>${ST.etat && ST.etat.profil && ST.etat.profil.role === "DIRECTEUR" ? `<button class="btn line" data-act="po-fp">${ic("lock")} Paiement en ligne (FedaPay)</button>` : ""}`,
+  toolbar: () => `<button class="btn line" data-act="po-lien">${ic("mail")} Lien du portail parents</button><button class="btn line" data-act="po-comptes">${ic("lock")} Mots de passe parents</button><button class="btn line" data-act="po-paie">${ic("coin")} Informations de paiement</button>${ST.etat && ST.etat.profil && ST.etat.profil.role === "DIRECTEUR" ? `<button class="btn line" data-act="po-fp">${ic("lock")} Paiement en ligne (FedaPay)</button>` : ""}`,
   apres: async (avant, next, e) => {
     const old = new Map(avant.map((x) => [x.id, x.reponse || ""])), msgs = next.filter((x) => !x.kind && x.reponse && x.reponse !== old.get(x.id) && x.email)
       .map((x) => ({ to: x.email, sujet: "Réponse à votre demande : " + (x.type || ""), corps: `Bonjour,\n\nVotre demande concernant ${x.eleve} (« ${String(x.message || "").slice(0, 120)} ») a reçu une réponse :\n\n${x.reponse}\n\nVous pouvez aussi la consulter sur le portail Parents / Élèves de l'école.` }));

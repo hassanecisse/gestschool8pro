@@ -1,0 +1,93 @@
+GESTSCHOOL PRO — MISE À JOUR UNIQUE (lots 13 à 17)
+====================================================
+
+Cette archive contient TOUT ce qui a été ajouté depuis votre dernière publication.
+Rien n'est supprimé : vos données, vos écoles, vos utilisateurs et vos paramètres restent intacts.
+Les scripts SQL sont « additifs » (ils ajoutent, ils n'effacent jamais) et peuvent être relancés sans risque.
+
+
+CE QUI EST NOUVEAU
+------------------
+PORTAIL PARENTS (lot 13)
+ - Chaque famille crée SON mot de passe (matricule + téléphone une seule fois) ; connexion limitée contre les essais répétés.
+ - Connexion rapide en scannant le QR de la carte scolaire.
+ - Photos et logos : 5 Mo maximum.
+
+STUDIO DES DOCUMENTS (lot 14)
+ - 3 modèles de bulletins et 3 modèles de cartes scolaires (recto + verso avec QR et code-barres), couleurs, polices,
+   en-tête officiel modifiable (Mali par défaut), import de vos propres modèles, impression carte par carte ou par sélection.
+ - Le nom de l'application n'apparaît pas sur les documents officiels.
+ - Appel rapide par classe, feuilles d'appel, listes d'émargement, rapports d'assiduité.
+
+PRÉSENCE AUX EXAMENS PAR QR (lot 15)
+ - La direction crée une séance et envoie un LIEN au surveillant (WhatsApp, SMS ou QR). Aucun compte nécessaire.
+ - Le surveillant scanne les cartes : chaque élève est pointé et rattaché automatiquement à sa classe ;
+   doublons, élèves d'une autre classe et codes inconnus sont signalés. Fonctionne même si le réseau coupe (envoi différé).
+ - Listes de présence / absence par classe, imprimables. Le lien s'arrête quand la séance est fermée.
+ - Scanner de carte pour le personnel (Élèves › « Scanner une carte ») : fiche de vérification minimale.
+
+PAIEMENT MANUEL + NOUVEAUTÉS (lot 16)
+ - Second mode de paiement, EN PLUS de FedaPay (inchangé) : l'école envoie l'argent sur vos numéros Mobile Money
+   (ou remet des espèces) puis déclare la référence. VOUS validez ou refusez : l'abonnement n'est activé qu'après votre validation.
+   Réglages : Espace propriétaire › Paiements manuels (numéros, instructions, activation).
+ - « Nouveautés » : la direction voit ce qui a été ajouté ; vous publiez de nouvelles annonces
+   (Espace propriétaire › Nouveautés écoles). Elle peut revenir temporairement à la version précédente et repasser à l'actuelle.
+
+VIE SCOLAIRE ET ASSISTANT (lot 17)
+ - Agenda / calendrier scolaire (avec anniversaires), Annonces et circulaires avec accusé de lecture,
+   Devoirs, Infirmerie, Rattrapages / 2e session (génération automatique depuis les notes),
+   Tableau d'honneur + certificats, Statistiques officielles imprimables,
+   Sécurité et sauvegardes (événements sensibles, sauvegarde complète en un clic, rappel hebdomadaire).
+ - Assistant amélioré : comprend les fautes de frappe et les synonymes, retient le contexte (« Et en 6e B ? »),
+   compare deux classes, répond par graphiques, exécute des actions (« ouvre les frais »), rédige des messages
+   (relance, convocation, annonce) prêts à copier, saisie vocale, brief du jour.
+ - La détection de conflits d'emploi du temps existait déjà (même classe, enseignant ou salle) : elle est conservée.
+
+
+PROCÉDURE (environ 15 minutes) — dans cet ordre
+-----------------------------------------------
+1) SUPABASE › SQL Editor : exécuter, l'un après l'autre,
+      a) supabase/migrations/202612270017_lot13_securite_portail.sql
+      b) supabase/migrations/202612270018_lot14_17_complet.sql
+   (Run). Si le 0017 a déjà été exécuté, le relancer ne pose aucun problème.
+   Puis exécuter supabase/verifier_securite.sql : il doit n'afficher aucune anomalie.
+
+2) SUPABASE › Edge Functions : redéployer UNIQUEMENT « portal-pay » avec le fichier
+      supabase/functions/portal-pay/index.ts   (Verify JWT = Off, comme avant).
+   Les secrets (Gmail, FedaPay, etc.) ne changent pas et vous les renseignez vous-même dans Supabase.
+
+3) GITHUB › Add file › Upload files : envoyer, en conservant les dossiers,
+      vercel.json                      (à la racine)
+      scripts/build.mjs
+      frontend/gestion_scolaire_saas.html
+      frontend/sw.js
+      frontend/vendor/  (supabase.min.js et jsqr.min.js)
+      frontend/precedente/index.html   (version précédente, pour le retour en arrière)
+      frontend/src/ (facultatif : code source lisible, utile pour les futures mises à jour)
+   Vercel redéploie tout seul (1 à 2 minutes). Ne modifiez pas les variables d'environnement.
+
+4) VÉRIFIER après le déploiement (ouvrez l'application en navigation privée une première fois) :
+      - https://gestschoolpro-six.vercel.app/sw.js contient « gs-v16-final »
+      - https://gestschoolpro-six.vercel.app/vendor/jsqr.min.js s'ouvre (et non une page d'erreur)
+      - https://gestschoolpro-six.vercel.app/v-precedente/ s'ouvre (ancienne interface)
+      - Connexion directeur : la fenêtre « Nouveautés » s'affiche à la première page de module.
+      - Espace propriétaire : Paiements manuels et Nouveautés écoles apparaissent dans le menu.
+
+5) PRÉPARER LE PAIEMENT MANUEL : Espace propriétaire › Paiements manuels › saisissez vos numéros
+   (une ligne par numéro : Opérateur | Numéro | Titulaire), vos instructions, cochez « Activer », Enregistrer.
+   Tant que ce n'est pas activé, rien ne change pour les écoles.
+
+
+À SAVOIR
+--------
+ - Familles : au premier passage, chaque famille doit créer son mot de passe (matricule + téléphone enregistré à l'école).
+   Les anciens accès « téléphone seul » sont volontairement fermés (sécurité).
+ - Version précédente (/v-precedente/) : c'est l'interface d'avant cette mise à jour, pour le personnel de l'école uniquement.
+   Elle ne contient pas les nouveautés ; le portail des parents et la présence aux examens utilisent toujours la version actuelle.
+ - Accès propriétaire : inchangé — accès total, sans trace dans le journal des écoles clientes.
+ - Prix : non modifiés (à unifier plus tard). Le paiement manuel utilise les mêmes tarifs que FedaPay.
+ - Double authentification par code : fortement recommandée. Espace propriétaire › Paramètres › « Sécurité des connexions ».
+ - Rattrapage / 2e session, devoirs, infirmerie, agenda et annonces apparaissent dans le menu selon les droits de chaque rôle
+   (copiés des modules voisins : l'enseignant lit et écrit les devoirs, la direction gère le reste ; ajustables dans « Rôles et permissions »).
+ - Annonces aux PARENTS (via le portail) et SMS/WhatsApp automatiques : non inclus (SMS payants : fournisseur à choisir).
+ - En cas de souci : ré-envoyez l'ancien fichier frontend/gestion_scolaire_saas.html (gardez-en une copie avant de commencer).

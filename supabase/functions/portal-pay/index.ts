@@ -14,7 +14,7 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return erreur(req, 405, "METHODE_NON_AUTORISEE", "POST uniquement");
   // deno-lint-ignore no-explicit-any
   const b = await lireJson<any>(req);
-  const tid = String(b?.tenant ?? ""), mat = String(b?.matricule ?? "").slice(0, 60), tel = String(b?.tel ?? "").slice(0, 30), montant = Math.round(Number(b?.montant));
+  const tid = String(b?.tenant ?? ""), mat = String(b?.matricule ?? "").slice(0, 60), tel = String(b?.tel ?? "").slice(0, 80), montant = Math.round(Number(b?.montant));
   if (!/^[0-9a-f-]{36}$/i.test(tid) || !mat || !tel || !Number.isFinite(montant)) return erreur(req, 400, "REQUETE_INVALIDE", "Données invalides");
   const db = admin();
   const { data: ok } = await db.rpc("rate_limit_hit", { p_cle: `portal-pay:${ipClient(req)}`, p_max: 20, p_fenetre: "1 hour" });

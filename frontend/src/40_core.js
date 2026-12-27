@@ -20,11 +20,11 @@ function shell({ title, nav, active, content, bands = "", who, sub, apps = false
   app().innerHTML = `<div class="shell"><aside class="side" id="side"><div class="brand"><a class="logo" href="#/"><i>${CONFIG.BRAND.court}</i>${esc(CONFIG.BRAND.nom)}</a><small>${esc(sub || "")}</small></div>
     ${who.ecole ? `<div class="sch"><b>${esc(who.ecole)}</b><small>${esc(who.statut || "")}</small></div>` : ""}
     <nav>${items}</nav><div class="me"><b>${esc(who.nom)}</b><span>${esc(who.role)}</span><br><a href="#" data-act="logout" style="color:var(--g2)">${ic("logout")} Se déconnecter</a></div></aside>
-    <div class="main"><div id="bands">${bands}</div><div class="topbar"><button class="ib burger" data-act="burger" aria-label="Menu">${ic("menu")}</button>${apps ? `<a class="appsbtn" href="#/app">${ic("grid")}<span>Applications</span></a>` : ""}<h2>${crumb ? `<small class="crumb">${esc(crumb)}</small>` : ""}${esc(title)}</h2><span class="sp"></span>${themeBtnHTML()}${bellHTML()}<span class="mut sm hide-sm">${esc(who.nom)}</span></div><div class="content" id="content">${content}</div></div></div>`;
+    <div class="main"><div id="bands">${bands}</div><div class="topbar"><button class="ib burger" data-act="burger" aria-label="Menu">${ic("menu")}</button>${apps ? `<a class="appsbtn" href="#/app">${ic("grid")}<span>Applications</span></a>` : ""}<h2>${crumb ? `<small class="crumb">${esc(crumb)}</small>` : ""}${esc(title)}</h2><span class="sp"></span>${themeBtnHTML()}${bellHTML()}<a href="#" class="ib" data-act="verrou-menu" aria-label="Verrouiller l'écran" title="Verrouiller l'écran">${ic("lock")}</a><span class="mut sm hide-sm">${esc(who.nom)}</span></div><div class="content" id="content">${content}</div></div></div>`;
   initBell();
 }
 ACT.burger = () => { const s = $("#side"); s.classList.toggle("open"); let sc = $(".scrim"); if (s.classList.contains("open") && !sc) { sc = document.createElement("div"); sc.className = "scrim"; sc.onclick = ACT.burger; document.body.append(sc); } else if (sc && !s.classList.contains("open")) sc.remove(); };
-ACT.logout = async () => { await API.logout(); try { sessionStorage.removeItem("gs_last_activity"); } catch (_) {} ST.user = null; go("/"); toast("Vous êtes déconnecté"); };
+ACT.logout = async () => { await API.logout(); try { nettoyerVerrou(); } catch (_) {} ST.user = null; go("/"); toast("Vous êtes déconnecté"); };
 const bandHTML = (cls, inner, btn) => `<div class="band ${cls}">${inner}<span class="sp"></span>${btn || ""}</div>`;
 
 function supportBand(e) {
@@ -136,35 +136,11 @@ async function boot() {
   API = CONFIG.SUPABASE_URL && CONFIG.SUPABASE_ANON_KEY ? Supa : Sim;
   try { await API.init(); } catch (e) { app().innerHTML = `<div class="auth"><div class="card box"><h3>Initialisation impossible</h3><p>${esc(e.message)}</p></div></div>`; return; }
   ST.user = await API.restore();
-  if (API === Supa) { if (ST.user && await inactiviteDepassee()) { try { await API.logout(); } catch (_) {} ST.user = null; setTimeout(() => toast("Session fermée après " + (INACTIVITE_MS / 3600000) + " h d'inactivité. Reconnectez-vous.", "bad"), 400); } surveillerInactivite(); }
   if (LIEN_AUTH.definir && ST.user) { history.replaceState(null, "", location.pathname + "#/nouveau-mot-de-passe"); }
   else if (LIEN_AUTH.expire) { history.replaceState(null, "", location.pathname + "#/connexion"); setTimeout(() => toast("Ce lien a expiré ou a déjà été utilisé. Demandez un nouveau lien (« Mot de passe oublié ? »).", "bad"), 500); }
+  verrouillageInit();
   window.__ready = true; route();
 }
-
-/* ---------- Déconnexion automatique après inactivité (4 h) ---------- */
-const INACTIVITE_MS = 4 * 3600 * 1000, K_ACT = "gs_last_activity";
-const derniereActivite = () => { try { return +sessionStorage.getItem(K_ACT) || 0; } catch (_) { return 0; } };
-const marquerActivite = () => { try { sessionStorage.setItem(K_ACT, String(Date.now())); } catch (_) { /* stockage indisponible */ } };
-async function inactiviteDepassee() { const l = derniereActivite(); return !!l && Date.now() - l > INACTIVITE_MS; }
-function surveillerInactivite() {
-  let dernier = 0; const bump = () => { const t = Date.now(); if (t - dernier > 15000) { dernier = t; marquerActivite(); } };
-  ["click", "keydown", "touchstart", "scroll", "mousemove"].forEach((ev) => window.addEventListener(ev, bump, { passive: true, capture: true }));
-  if (ST.user && !derniereActivite()) marquerActivite();
-  const verif = async () => {
-    if (!ST.user || !(await inactiviteDepassee())) return;
-    try { await API.logout(); } catch (_) { /* hors ligne : la session locale est quand même effacée */ }
-    ST.user = null; try { sessionStorage.removeItem(K_ACT); } catch (_) {}
-    go("/connexion"); toast("Session fermée après " + (INACTIVITE_MS / 3600000) + " h d'inactivité. Reconnectez-vous.", "bad");
-  };
-  setInterval(verif, 60000); document.addEventListener("visibilitychange", () => { if (!document.hidden) verif(); });
-}
-
-ACT.theme = () => {
-  const n = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
-  document.documentElement.setAttribute("data-theme", n); try { localStorage.setItem("gs_theme", n); } catch (e) { /* stockage indisponible */ }
-  const m = document.querySelector("meta[name=theme-color]"); if (m) m.setAttribute("content", n === "dark" ? "#0a0a0b" : "#F8F9FA");
-};
 
 /* ---------- Œil « afficher / masquer » sur tous les champs mot de passe ---------- */
 (function () {

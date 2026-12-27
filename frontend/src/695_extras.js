@@ -65,8 +65,8 @@ ACT["im-open"] = () => {
     if (!prepared.length) return toast("Choisissez d'abord un fichier valide", "bad");
     if (sp.classes && $("#imcl", body) && $("#imcl", body).checked) { const nouvelles = noms(prepared, "classe").filter((c) => !C.CTX.classes.some((x) => nm(x.nom) === nm(c)));
       if (nouvelles.length) { try { const r = await API.dataGet(C.cy, "classes"); await API.dataSave(C.cy, "classes", [...r.payload, ...nouvelles.map((n) => ({ id: uid(), nom: n, niveau: n.replace(/\s.*$/, "") }))], r.version); } catch (er) { toast("Classes non créées : " + errMsg(er), "bad"); } } }
-    const base = C.items.length; let seq = C.visibles.length;
-    const add = prepared.map((x) => ({ id: uid(), ...(COLL[C.coll].finaliser ? COLL[C.coll].finaliser(x, { length: seq++ }) : x) }));
+    const base = C.items.length; const acc = [...C.visibles];
+    const add = prepared.map((x) => { const o = { id: uid(), ...(COLL[C.coll].finaliser ? COLL[C.coll].finaliser(x, acc) : x) }; acc.push(o); return o; });
     close(); await C.persist([...C.items, ...add]); toast(`${add.length} ligne(s) importée(s)`, "ok");
   } }] });
   $("#imf", body).addEventListener("change", async (ev) => {
@@ -89,8 +89,14 @@ ACT["im-open"] = () => {
 const e0 = () => ST.etat;
 
 /* ---------- Photos d'élèves ---------- */
-function reduireImage(file, taille = 180) {
-  return new Promise((res, rej) => { const img = new Image(), u = URL.createObjectURL(file); img.onload = () => { const c = document.createElement("canvas"), s = Math.min(img.width, img.height); c.width = c.height = taille; c.getContext("2d").drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, taille, taille); URL.revokeObjectURL(u); res(c.toDataURL("image/jpeg", 0.72)); }; img.onerror = () => rej(new Error("Image illisible")); img.src = u; });
+function reduireImage(file, taille = 200) {                                                     /* Lot 13 : source jusqu'à 5 Mo, sortie portrait 200×250 (≈10 Ko) : nette sur la carte, légère en base */
+  return new Promise((res, rej) => {
+    if (!file || !/^image\//.test(file.type || "")) return rej(new Error("Choisissez une image (JPG, PNG…)."));
+    if (file.size > 5 * 1024 * 1024) return rej(new Error("Image trop lourde : 5 Mo maximum."));
+    const img = new Image(), u = URL.createObjectURL(file);
+    img.onload = () => { const W = taille, H = Math.round(taille * 1.25), c = document.createElement("canvas"); c.width = W; c.height = H; const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, W, H); const r = Math.max(W / img.width, H / img.height), w = img.width * r, h = img.height * r; g.imageSmoothingQuality = "high"; g.drawImage(img, (W - w) / 2, (H - h) / 3, w, h); URL.revokeObjectURL(u); res(c.toDataURL("image/jpeg", 0.8)); };
+    img.onerror = () => { URL.revokeObjectURL(u); rej(new Error("Image illisible.")); }; img.src = u;
+  });
 }
 ACT["el-photo"] = (el) => {
   const C = CURC, it = C.items.find((x) => x.id === el.dataset.id), inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*";

@@ -67,7 +67,7 @@ ACT["ig-open"] = async () => {
       for (const c of IG_ORDRE) {
         if (c === "eleves" && classesAuto.length) await ecrire("classes", classesAuto.map((n) => ({ id: uid(), nom: n, niveau: n.replace(/\s.*$/, "") })));
         if (!res[c] || !res[c].ok.length) continue;
-        let ajout; if (c === "eleves") { const base = (await API.dataGet(cy, "eleves")).payload.filter((x) => !x._del); let seq = base.length; ajout = res[c].ok.map((x) => ({ id: uid(), ...COLL.eleves.finaliser(x, { length: seq++ }) })); }
+        let ajout; if (c === "eleves") { const base = (await API.dataGet(cy, "eleves")).payload.filter((x) => !x._del); const acc = [...base]; ajout = res[c].ok.map((x) => { const o = { id: uid(), ...COLL.eleves.finaliser(x, acc) }; acc.push(o); return o; }); }
         else ajout = res[c].ok.map((x) => ({ id: uid(), ...(COLL[c].finaliser ? COLL[c].finaliser(x, { length: 0 }) : x) }));
         bilan.push(`${await ecrire(c, ajout)} ${IG_LIB[c].toLowerCase()}`);
       }

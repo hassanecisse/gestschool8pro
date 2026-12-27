@@ -12,7 +12,7 @@ with c as (
   union all
   select 'Fonction exécutable par anon (non prévue) : ' || routine_name from information_schema.routine_privileges
    where grantee = 'anon' and routine_schema = 'public'
-     and routine_name not in ('get_public_config', 'previsualiser_commande', 'info_publique_ecole', 'deposer_preinscription', 'portail_consulter', 'portail_envoyer')
+     and routine_name not in ('get_public_config', 'previsualiser_commande', 'info_publique_ecole', 'deposer_preinscription', 'portail_consulter', 'portail_envoyer', 'portail_statut', 'portail_activer', 'portail_connexion', 'portail_resoudre_qr', 'portail_deconnexion', 'exam_surv_ouvrir', 'exam_surv_scanner')
   union all
   select 'SECURITY DEFINER sans search_path : ' || p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public' and p.prosecdef and not exists (select 1 from unnest(coalesce(p.proconfig, '{}')) x where x like 'search_path=%')
