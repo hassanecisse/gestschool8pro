@@ -167,6 +167,12 @@ const Sim = (() => {
         S.rperms.filter((x) => x.module === ref).forEach((x) => { if (!S.rperms.find((y) => y.role_id === x.role_id && y.module === c)) S.rperms.push({ ...x, module: c }); });
       }); S.mig = 7; ch = true;
     }
+    if (S.mig < 8) {   // Lot 18 : Comptabilité (nouvelle application COMPTA, 10 sous-modules) — droits copiés de « finances »
+      Object.entries(MOD_REF).forEach(([c, ref]) => {
+        S.perms.filter((x) => x.collection === ref).forEach((x) => { if (!S.perms.find((y) => y.role === x.role && y.collection === c)) S.perms.push({ ...x, collection: c }); });
+        S.rperms.filter((x) => x.module === ref).forEach((x) => { if (!S.rperms.find((y) => y.role_id === x.role_id && y.module === c)) S.rperms.push({ ...x, module: c }); });
+      }); S.mig = 8; ch = true;
+    }
     if (ch) save();
   }
   const EXTRA_DEVISES = [["GBP","Livre sterling","£",2,0.00134],["NGN","Naira nigérian","₦",2,2.55],["GHS","Cedi ghanéen","GH₵",2,0.0265],["DZD","Dinar algérien","DA",2,0.228],["TND","Dinar tunisien","DT",3,0.00528],["CDF","Franc congolais","FC",2,4.8],["EGP","Livre égyptienne","E£",2,0.083],["MRU","Ouguiya mauritanien","UM",2,0.068],["GMD","Dalasi gambien","D",2,0.115],["LRD","Dollar libérien","L$",2,0.31],["SLE","Leone sierra-léonais","Le",2,0.0385],["RWF","Franc rwandais","FRw",0,2.3],["KES","Shilling kényan","KSh",2,0.22],["ZAR","Rand sud-africain","R",2,0.031],["MGA","Ariary malgache","Ar",0,7.7],["BRL","Réal brésilien","R$",2,0.0092],["INR","Roupie indienne","₹",2,0.14],["CNY","Yuan renminbi","¥",2,0.0123],["AED","Dirham des Émirats","AED",2,0.0062],["TRY","Livre turque","₺",2,0.058],["HTG","Gourde haïtienne","G",2,0.22],["LBP","Livre libanaise","LL",0,152],["XPF","Franc CFP","F",0,0.182],["KMF","Franc comorien","CF",0,0.75],["DJF","Franc djiboutien","Fdj",0,0.30]];
