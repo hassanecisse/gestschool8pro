@@ -1,0 +1,28 @@
+MISE À JOUR LOT 18 — MODULE COMPTABILITÉ (prêt, NON déployé)
+=============================================================
+
+Ce que contient cette mise à jour
+- Une nouvelle application « Comptabilité » (11 sous-modules) séparée des Finances.
+- Référentiel OHADA-Mali par défaut, paramétrable (autres zones, plan et modèles importables).
+- Comptabilisation automatique des reçus, dépenses, virements et salaires + saisie manuelle.
+- Grand livre, balances (2/4/6 colonnes), tiers et lettrage, immobilisations, TVA et fiscalité,
+  états financiers (bilan, résultat, flux, notes), clôture d'exercice.
+- Impression / PDF / Excel / CSV de tous les états. Imports : plan, balance, écritures.
+- Documents : guide comptabilité, contrat d'école, kit des écoles pilotes (dossier docs/).
+
+Fichiers modifiés (rien n'est supprimé) :
+  frontend/src/720..727_cpt_*.js (nouveaux), frontend/src/20_sim.js, frontend/src/build.sh,
+  frontend/sw.js, frontend/gestion_scolaire_saas.html (reconstruit)
+  supabase/migrations/202612280019_lot18_comptabilite.sql  (== supabase/TOUT_EN_UN_LOT18.sql)
+
+PROCÉDURE (à faire seulement après votre feu vert)
+1) SQL : ouvrir Supabase > SQL Editor > New query, copier TOUT le contenu de
+   supabase/TOUT_EN_UN_LOT18.sql, cliquer « Run ». Le script peut être relancé sans risque.
+   (Il enregistre les 10 nouveaux modules, déplace « compta » dans l'application Comptabilité
+   et copie les droits du module « finances ». Aucune table ni donnée n'est supprimée.)
+2) Site : fusionner la branche « maj-comptabilite » dans « main » (GitHub > Pull request > Merge).
+   Vercel redéploie automatiquement. Aucune Edge Function à redéployer.
+3) Vérifier : se connecter > Applications > Comptabilité > Paramètres comptables > créer l'exercice.
+4) Rôles : Paramètres > Rôles et permissions : ajuster qui voit la Comptabilité (copié de « Finances »).
+
+Retour arrière : l'ancien écran « /app/compta » reste disponible (lien « Ancienne vue simplifiée »).
