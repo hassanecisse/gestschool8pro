@@ -1,0 +1,39 @@
+MISE À JOUR LOT 19 — MOTEUR DE NOTATION PARAMÉTRABLE (prêt, NON déployé)
+=======================================================================
+
+Ce que contient cette mise à jour
+- Nouvelle page « Paramètres pédagogiques et notation » (Paramètres de l'école > Ouvrir).
+- Découpage de l'année : trimestres (3), semestres (2) ou quadrimestres (4), noms modifiables.
+- Calcul de la moyenne d'une matière : (1) Devoirs + Composition avec poids [défaut Mali, 1 et 2],
+  (2) pondération par type d'évaluation, (3) moyenne simple.
+- Calcul de la moyenne annuelle : (1) moyenne des périodes [défaut Mali], (2) périodes pondérées,
+  (3) cumul brut de toutes les notes.
+- Grille d'appréciations modifiable (boutons « grille actuelle » / « grille malienne classique »),
+  libellés de décision de fin d'année, nombre de décimales (le classement reste sur la valeur exacte).
+- Modèles : Mali (défaut), France, Anglophone (/100 et lettres), Personnalisé.
+- Saisie des notes : nouveau champ facultatif « Type d'évaluation » (sans type = Devoir).
+  Import Excel : colonne « Type d'évaluation » facultative.
+- Une seule fonction de calcul (moyennesEleve) pour bulletins, relevés, statistiques, tableau de bord,
+  studio, portail parents et assistant.
+
+Rétrocompatibilité
+- Une école qui n'a rien enregistré reste sur le modèle Mali, sans erreur.
+- ATTENTION : le défaut Mali change la moyenne ANNUELLE (moyenne des périodes au lieu du cumul brut).
+  Pour retrouver exactement l'ancien calcul : Moyenne simple + Cumul brut de toutes les notes.
+
+Fichiers (rien n'est supprimé)
+  frontend/src/6895_notation.js, 707_notation_ui.js (nouveaux)
+  frontend/src/20_sim.js, 30_supa.js, 40_core.js, 66_roles.js, 68_scolaire.js, 69_scolaire2.js,
+  695_import_global.js, 698_lot8b.js, 700_studio.js, build.sh
+  frontend/sw.js (version), frontend/gestion_scolaire_saas.html (reconstruit)
+  supabase/TOUT_EN_UN_LOT19.sql (== supabase/migrations/202612300020_lot19_notation.sql)
+
+PROCÉDURE (à faire seulement après votre feu vert)
+1) SQL : Supabase > SQL Editor > New query, copier TOUT le contenu de supabase/TOUT_EN_UN_LOT19.sql,
+   cliquer « Run ». Réponse attendue : « Success. No rows returned ». Relançable sans risque.
+   (Ajoute une colonne, deux fonctions, et la clé « notation » dans le portail parents.)
+2) Site : fusionner la branche « maj-notation » dans « main ». Vercel redéploie tout seul.
+   Aucune Edge Function à redéployer.
+3) Vérifier : Paramètres de l'école > Paramètres pédagogiques et notation > Enregistrer ;
+   puis Bulletins, et le portail d'un parent.
+Retour arrière : les réglages « Moyenne simple » + « Cumul brut » redonnent l'ancien calcul.

@@ -3,7 +3,7 @@
    Présences, discipline, matières, emploi du temps, cahier de textes, examens, enseignants, personnel
    + élèves et notes enrichis (listes de choix, contrôles de saisie).
    ====================================================================== */
-const f2 = (x) => (x === null || x === undefined || Number.isNaN(x) ? "—" : (Math.round(Number(x) * 100) / 100).toString().replace(".", ","));
+const f2 = (x) => { if (x === null || x === undefined || Number.isNaN(x)) return "—"; const k = Math.pow(10, typeof NOTATION !== "undefined" ? NOTATION.decimales : 2); return (Math.round(Number(x) * k) / k).toString().replace(".", ","); };   /* Lot 19 : nombre de décimales réglable (défaut 2) */
 const aujourdhui = () => new Date().toISOString().slice(0, 10);
 const nm = (s) => String(s || "").trim().toLowerCase();
 const noms = (l, k = "nom") => [...new Set((l || []).map((x) => x[k]).filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b), "fr"));

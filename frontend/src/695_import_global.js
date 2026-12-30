@@ -2,7 +2,7 @@
    Réutilise IMPORT_SPEC (mêmes colonnes, mêmes règles, mêmes doublons) ; ne remplace aucun import existant. */
 const IG_ORDRE = ["classes", "matieres", "enseignants", "personnel", "eleves", "notes"];
 const IG_LIB = { classes: "Classes", matieres: "Matières et coefficients", enseignants: "Enseignants", personnel: "Personnel", eleves: "Élèves", notes: "Notes" };
-const IG_CLE = (c) => IMPORT_SPEC[c].cle || (c === "notes" ? (x) => nm(x.eleve) + "|" + nm(x.matiere) + "|" + x.periode : null);
+const IG_CLE = (c) => IMPORT_SPEC[c].cle || (c === "notes" ? (x) => nm(x.eleve) + "|" + nm(x.matiere) + "|" + x.periode + "|" + nm(x.type) : null);
 async function igNomsFeuilles(buf) {
   const z = await unzipRead(buf), d = await z.get("xl/workbook.xml"); if (!d) return [];
   return Array.from(new DOMParser().parseFromString(new TextDecoder().decode(d), "application/xml").getElementsByTagName("sheet")).map((s) => s.getAttribute("name") || "");
