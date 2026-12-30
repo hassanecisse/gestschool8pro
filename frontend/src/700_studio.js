@@ -99,7 +99,7 @@ function studioSubst(tpl, vars) { return tpl.replace(/\{\{\s*([a-z_0-9]+)\s*\}\}
 function sbDonnees(e, D, x, classe, per, n) {
   const mx = +e.ecole.echelle_note_max || 20, ps = +e.ecole.echelle_note_passage || 10, nom = x.e.nom;
   const pr = D.presences || [], abs = pr.filter((p) => nm(p.eleve) === nm(nom) && p.statut !== "Retard" && p.statut !== "Justifié").length, ret = pr.filter((p) => nm(p.eleve) === nm(nom) && p.statut === "Retard").length;
-  const dec = per === "A" && x.moyenne !== null ? (x.moyenne >= ps ? "Admis(e) en classe supérieure" : "Non admis(e) — à revoir") : "";
+  const dec = per === "A" ? decisionAnnuelle(x.moyenne, ps) : "";
   let app = ""; try { app = appreciationAuto(x, D, e, per, n) || ""; } catch (_) { app = ""; }
   const cs = sbClasse(D, classe, per), code = h32([e.ecole.id, x.e.matricule, per, x.moyenne == null ? "" : x.moyenne.toFixed(3), anneeScolaire()].join("|"));
   return { mx, ps, abs, ret, dec, app, cs, code, annee: anneeScolaire() };

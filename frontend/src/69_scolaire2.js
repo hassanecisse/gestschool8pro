@@ -23,25 +23,18 @@ function pageScol(code, lib, build) {
 const charger = (cy, noms) => chargerCtx(cy, noms);
 
 /* ---------- Calculs pédagogiques (notes sur l'échelle de l'école) ---------- */
-function moyennesEleve(nom, notes, matieres, per) {
-  const par = {};
-  notes.filter((n) => nm(n.eleve) === nm(nom) && (per === "A" || n.periode === per) && n.note !== "" && n.note != null).forEach((n) => { (par[nm(n.matiere)] = par[nm(n.matiere)] || { matiere: n.matiere, v: [] }).v.push(Number(n.note)); });
-  const lignes = Object.values(par).map((g) => { const m = matieres.find((x) => nm(x.nom) === nm(g.matiere)), coef = Number(m && m.coef) || 1; return { matiere: g.matiere, moy: g.v.reduce((a, b) => a + b, 0) / g.v.length, coef }; });
-  const sc = lignes.reduce((a, l) => a + l.coef, 0);
-  return { lignes, moyenne: sc ? lignes.reduce((a, l) => a + l.moy * l.coef, 0) / sc : null };
-}
+/* Lot 19 : moyennesEleve(), apprec() et decisionAnnuelle() sont désormais dans 6895_notation.js (moteur paramétrable, défaut Mali) — mêmes noms, mêmes résultats de forme. */
 function classement(classe, D, per) {
   const els = D.eleves.filter((x) => nm(x.classe) === nm(classe)), L = els.map((x) => ({ e: x, ...moyennesEleve(x.nom, D.notes, D.matieres, per) }));
   const rk = L.filter((x) => x.moyenne !== null).sort((a, b) => b.moyenne - a.moyenne); rk.forEach((x, i) => { x.rang = i > 0 && Math.abs(rk[i - 1].moyenne - x.moyenne) < 1e-9 ? rk[i - 1].rang : i + 1; });
   return { liste: [...rk, ...L.filter((x) => x.moyenne === null)], n: rk.length };
 }
-const apprec = (m, mx, ps) => (m === null ? "" : m / mx >= .8 ? "Excellent" : m / mx >= .7 ? "Très bien" : m / mx >= .6 ? "Bien" : m / mx >= .5 && m >= ps ? "Assez bien" : m >= ps ? "Passable" : "Insuffisant");
 const perLib = (p) => (p === "A" ? "Année complète" : (PERIODES.find((x) => x[0] === p) || [0, p])[1]);
 
 function bulletinHTML(e, D, x, classe, per, n) {
   if (D.cy === "PRO") return bulletinProHTML(e, D, x, classe, per, n);
   const mx = e.ecole.echelle_note_max, ps = e.ecole.echelle_note_passage, abs = D.presences.filter((p) => nm(p.eleve) === nm(x.e.nom) && p.statut !== "Retard" && p.statut !== "Justifié").length, ret = D.presences.filter((p) => nm(p.eleve) === nm(x.e.nom) && p.statut === "Retard").length;
-  const dec = per === "A" && x.moyenne !== null ? (x.moyenne >= ps ? "Admis(e) en classe supérieure" : "Non admis(e) — à revoir") : "";
+  const dec = per === "A" ? decisionAnnuelle(x.moyenne, ps) : "";
   return `<section class="bul"><h3 style="text-align:center;margin:0 0 8px">BULLETIN DE NOTES — ${esc(perLib(per))} — ${esc(anneeScolaire())}</h3>
     <table class="t"><tbody><tr><th>Élève</th><td><b>${esc(x.e.nom)}</b></td><th>Matricule</th><td>${esc(x.e.matricule || "—")}</td></tr><tr><th>Classe</th><td>${esc(classe)}</td><th>Effectif classé</th><td>${n}</td></tr></tbody></table>
     <table class="t" style="margin-top:8px"><thead><tr><th>Matière</th><th class="c">Coef.</th><th class="c">Moyenne /${fmt(mx)}</th><th class="c">Points</th><th>Appréciation</th></tr></thead><tbody>${x.lignes.map((l) => `<tr><td>${esc(l.matiere)}</td><td class="c">${l.coef}</td><td class="c ${l.moy < ps ? "note-bad" : ""}">${fnote(l.moy, e)}</td><td class="c">${f2(l.moy * l.coef)}</td><td>${apprec(l.moy, mx, ps)}</td></tr>`).join("") || `<tr><td colspan="5" class="empty">Aucune note enregistrée</td></tr>`}</tbody>

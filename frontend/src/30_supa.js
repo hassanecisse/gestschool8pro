@@ -115,6 +115,8 @@ const Supa = (() => {
       if ("studio" in patch) await rpc("maj_studio_documents", { p_cfg: patch.studio });
       if ("echelle_type" in patch || "type_periode" in patch) await rpc("maj_reglages_pedagogiques", { p_echelle_type: patch.echelle_type || "NOMBRE", p_type_periode: patch.type_periode || "TRIMESTRE" });
     },
+    async notationGet() { try { return await rpc("reglages_notation"); } catch (_) { return null; } },                                                         /* Lot 19 : réglages pédagogiques et de notation (null = valeurs par défaut Mali) */
+    async notationSet(cfg) { return rpc("maj_notation", { p_cfg: cfg }); },
     async setCycleLibelle(cycle, libelle) { return rpc("maj_libelle_cycle", { p_cycle: cycle, p_libelle: libelle || "" }); },
     /** Logo : envoi dans Storage (bucket privé logos-ecoles/<tenant_id>/logo.<ext>) puis enregistrement du chemin. */
     async setLogo(dataUrl) {

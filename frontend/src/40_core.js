@@ -113,7 +113,7 @@ async function route() {
   const my = ++routing; $$(".scrim").forEach((x) => x.remove());
   const path = (location.hash.replace(/^#/, "") || "/").split("?")[0];
   try {
-    [ST.cfg, ST.etat] = await Promise.all([API.getConfig(), API.etat()]); ST.perms = ST.etat.profil ? await API.mesPermissions() : {}; applyCycleLabels(ST.etat); if (ST.etat.ecole) majReglagesPeda(ST.etat);
+    [ST.cfg, ST.etat] = await Promise.all([API.getConfig(), API.etat()]); ST.perms = ST.etat.profil ? await API.mesPermissions() : {}; applyCycleLabels(ST.etat); if (ST.etat.ecole) { majReglagesPeda(ST.etat); await chargerNotation(ST.etat); }
     if (my !== routing) return;
     const e = ST.etat, zone = path.startsWith("/admin") ? "admin" : path.startsWith("/app") ? "app" : "pub";
     if (zone !== "pub" && !e.connecte) return go("/connexion");

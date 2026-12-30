@@ -774,7 +774,7 @@ const Sim = (() => {
   function portailDonnees(tid, r) {
     const L = (c, f) => ((S.cycleData[tid + "|" + r.cycle + "|" + c] || { payload: [] }).payload.filter((x) => !x._del && f(x))), nom = String(r.eleve.nom).toLowerCase(), cl = String(r.eleve.classe || "").toLowerCase(), t = S.tenants.find((x) => x.id === tid);
     const { photo, ...eleve } = r.eleve;
-    return { paiement_en_ligne: !!((S.payCfg || {})[tid] || {}).actif, paiements: (S.payPortail || []).filter((x) => x.tenant_id === tid && x.matricule === String(r.eleve.matricule || "").toLowerCase()).slice(-10).reverse().map((x) => ({ id: x.id, montant: x.montant, statut: x.statut, date: String(x.created_at).slice(0, 10) })), cycle: r.cycle, eleve, ecole: { nom_ecole: t.nom_ecole, devise: t.devise_affichage, echelle_note_max: t.echelle_note_max, echelle_note_passage: t.echelle_note_passage }, notes: L("notes", (x) => String(x.eleve).toLowerCase() === nom), matieres: L("matieres", () => true), presences: L("presences", (x) => String(x.eleve).toLowerCase() === nom),
+    return { paiement_en_ligne: !!((S.payCfg || {})[tid] || {}).actif, paiements: (S.payPortail || []).filter((x) => x.tenant_id === tid && x.matricule === String(r.eleve.matricule || "").toLowerCase()).slice(-10).reverse().map((x) => ({ id: x.id, montant: x.montant, statut: x.statut, date: String(x.created_at).slice(0, 10) })), cycle: r.cycle, eleve, ecole: { nom_ecole: t.nom_ecole, devise: t.devise_affichage, echelle_note_max: t.echelle_note_max, echelle_note_passage: t.echelle_note_passage, notation: t.notation || null }, notes: L("notes", (x) => String(x.eleve).toLowerCase() === nom), matieres: L("matieres", () => true), presences: L("presences", (x) => String(x.eleve).toLowerCase() === nom),
       finances: L("finances", (x) => (x.kind === "frais_classe" && String(x.classe).toLowerCase() === cl) || (x.kind === "report" && String(x.eleve).toLowerCase() === nom) || (!x.kind && x.type === "recu" && String(x.eleve).toLowerCase() === nom)), remises: L("remises", (x) => String(x.eleve).toLowerCase() === nom), journal: L("pe_journal", (x) => String(x.eleve).toLowerCase() === nom && x.partage !== "non").sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 21), observations: L("pe_observations", (x) => String(x.eleve).toLowerCase() === nom), config: L("portail", (x) => x.kind === "config")[0] || null, demandes: L("portail", (x) => !x.kind && String(x.eleve).toLowerCase() === nom) };
   }
   /* ------------------------- Journal & utilitaires internes ------------------------- */
@@ -1222,6 +1222,8 @@ const Sim = (() => {
       t.echelle_note_max = mx; t.echelle_note_passage = ps; if (patch.echelle_type) t.echelle_type = patch.echelle_type === "LETTRES" ? "LETTRES" : "NOMBRE"; if (patch.type_periode) t.type_periode = patch.type_periode === "SEMESTRE" ? "SEMESTRE" : "TRIMESTRE";
       if ("studio" in patch) { if (p.role !== "DIRECTEUR") throw E("ACCES_REFUSE", "Réservé au directeur"); if (patch.studio && JSON.stringify(patch.studio).length > 450000) throw E("STUDIO_TROP_LOURD", "Modèle trop lourd"); t.studio = patch.studio || null; } t.telephone_norm = normTel(t.telephone); t.email_norm = normEmail(t.email_contact); audit(t.id, "ECOLE_MODIFIEE", "tenants", t.id, "studio" in patch ? { studio: true } : patch, "UTILISATEUR"); save();
     },
+    async notationGet() { const p = prof(); if (!p || !p.tenant_id) return null; return tenant(p.tenant_id).notation || null; },                                  /* Lot 19 : réglages pédagogiques et de notation */
+    async notationSet(cfg) { const p = needDir(); const t = tenant(p.tenant_id); if (t.statut === "archive") throw E("ECOLE_ARCHIVEE"); t.notation = JSON.parse(JSON.stringify(cfg)); audit(t.id, "NOTATION_MODIFIEE", "tenants", t.id, { preset: cfg.preset }, "UTILISATEUR"); save(); },
     async setCycleLibelle(cycle, libelle) {
       const p = needDir(); const c = S.cycles.find((x) => x.tenant_id === p.tenant_id && x.cycle === cycle); if (!c) throw E("CYCLE_INTROUVABLE");
       c.libelle = String(libelle || "").trim().slice(0, 40) || null; audit(p.tenant_id, "CYCLE_RENOMME", "tenant_cycles", cycle, { libelle: c.libelle }, "UTILISATEUR"); save();
@@ -1655,6 +1657,8 @@ const Supa = (() => {
       if ("studio" in patch) await rpc("maj_studio_documents", { p_cfg: patch.studio });
       if ("echelle_type" in patch || "type_periode" in patch) await rpc("maj_reglages_pedagogiques", { p_echelle_type: patch.echelle_type || "NOMBRE", p_type_periode: patch.type_periode || "TRIMESTRE" });
     },
+    async notationGet() { try { return await rpc("reglages_notation"); } catch (_) { return null; } },                                                         /* Lot 19 : réglages pédagogiques et de notation (null = valeurs par défaut Mali) */
+    async notationSet(cfg) { return rpc("maj_notation", { p_cfg: cfg }); },
     async setCycleLibelle(cycle, libelle) { return rpc("maj_libelle_cycle", { p_cycle: cycle, p_libelle: libelle || "" }); },
     /** Logo : envoi dans Storage (bucket privé logos-ecoles/<tenant_id>/logo.<ext>) puis enregistrement du chemin. */
     async setLogo(dataUrl) {
@@ -1868,7 +1872,7 @@ async function route() {
   const my = ++routing; $$(".scrim").forEach((x) => x.remove());
   const path = (location.hash.replace(/^#/, "") || "/").split("?")[0];
   try {
-    [ST.cfg, ST.etat] = await Promise.all([API.getConfig(), API.etat()]); ST.perms = ST.etat.profil ? await API.mesPermissions() : {}; applyCycleLabels(ST.etat); if (ST.etat.ecole) majReglagesPeda(ST.etat);
+    [ST.cfg, ST.etat] = await Promise.all([API.getConfig(), API.etat()]); ST.perms = ST.etat.profil ? await API.mesPermissions() : {}; applyCycleLabels(ST.etat); if (ST.etat.ecole) { majReglagesPeda(ST.etat); await chargerNotation(ST.etat); }
     if (my !== routing) return;
     const e = ST.etat, zone = path.startsWith("/admin") ? "admin" : path.startsWith("/app") ? "app" : "pub";
     if (zone !== "pub" && !e.connecte) return go("/connexion");
@@ -2529,6 +2533,7 @@ addRoute("app", /^\/app\/ecole$/, async (m, e) => {
     ${dir ? `<div class="card" style="max-width:860px;margin-bottom:16px;display:flex;gap:14px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:240px"><h3 style="margin:0 0 4px">Sécurité et sauvegardes</h3><span class="mut">Événements sensibles, bonnes pratiques, sauvegarde complète de vos données en un clic.</span></div><a class="btn line" href="#/app/securite">Ouvrir</a></div>` : ""}
     ${dir ? `<div class="card" style="max-width:860px;margin-bottom:16px;display:flex;gap:14px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:240px"><h3 style="margin:0 0 4px">Nouveautés et version de l'application</h3><span class="mut">Ce qui a été ajouté ou amélioré, et la possibilité de revenir temporairement à la version précédente.</span></div><button class="btn line" data-act="nv-open">Voir les nouveautés</button></div>` : ""}
     ${dir ? `<div class="card" style="max-width:860px;margin-bottom:16px;display:flex;gap:14px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:240px"><h3 style="margin:0 0 4px">Studio des documents</h3><span class="mut">Modèles de bulletins et de cartes, couleurs, polices, en-tête officiel, import de vos propres modèles.</span></div><a class="btn" href="#/app/studio">Ouvrir le Studio</a></div>` : ""}
+    <div class="card" style="max-width:860px;margin-bottom:16px;display:flex;gap:14px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:240px"><h3 style="margin:0 0 4px">Paramètres pédagogiques et notation</h3><span class="mut">Découpage de l'année, calcul des moyennes (matière et année), appréciations, décision de fin d'année, modèles par pays.</span></div><a class="btn line" href="#/app/notation">Ouvrir</a></div>
     <form id="sf" style="max-width:860px;display:grid;gap:18px">
     <div class="card"><h3>Informations de l'établissement</h3><div class="grid2">
       ${[["nom_ecole", "Nom de l'école"], ["ville", "Ville"], ["adresse", "Adresse"], ["telephone", "Téléphone"], ["email_contact", "E-mail de contact"]].map(([k, l]) => `<div class="f"><label>${l}</label><input name="${k}" value="${esc(s[k] || "")}" ${dis}></div>`).join("")}
@@ -2675,7 +2680,7 @@ addRoute("app", /^\/app\/journal$/, async (m, e) => {
    Présences, discipline, matières, emploi du temps, cahier de textes, examens, enseignants, personnel
    + élèves et notes enrichis (listes de choix, contrôles de saisie).
    ====================================================================== */
-const f2 = (x) => (x === null || x === undefined || Number.isNaN(x) ? "—" : (Math.round(Number(x) * 100) / 100).toString().replace(".", ","));
+const f2 = (x) => { if (x === null || x === undefined || Number.isNaN(x)) return "—"; const k = Math.pow(10, typeof NOTATION !== "undefined" ? NOTATION.decimales : 2); return (Math.round(Number(x) * k) / k).toString().replace(".", ","); };   /* Lot 19 : nombre de décimales réglable (défaut 2) */
 const aujourdhui = () => new Date().toISOString().slice(0, 10);
 const nm = (s) => String(s || "").trim().toLowerCase();
 const noms = (l, k = "nom") => [...new Set((l || []).map((x) => x[k]).filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b), "fr"));
@@ -2757,6 +2762,150 @@ ACT["pr-appel"] = () => {
   draw();
 };
 /* ======================================================================
+   LOT 19 — Moteur de notation paramétrable (défaut : Mali)
+   Un seul endroit pour : découpage de l'année, calcul de la moyenne par matière,
+   calcul de la moyenne annuelle, grille d'appréciations, décision de fin d'année.
+   Rétrocompatibilité : sans configuration enregistrée, on applique les valeurs par défaut (Mali)
+   et toute valeur manquante ou invalide est remplacée champ par champ (jamais d'undefined ni de NaN).
+   La note maximale, la note de passage et le barème (nombre / lettres) restent ceux de l'école
+   (e.ecole.echelle_note_max, echelle_note_passage, echelle_type) : ils ne sont pas dupliqués ici.
+   ====================================================================== */
+const NOT_PERIODES = {
+  TRIMESTRE: [["T1", "Trimestre 1"], ["T2", "Trimestre 2"], ["T3", "Trimestre 3"]],
+  SEMESTRE: [["S1", "Semestre 1"], ["S2", "Semestre 2"]],
+  QUADRI: [["Q1", "Quadrimestre 1"], ["Q2", "Quadrimestre 2"], ["Q3", "Quadrimestre 3"], ["Q4", "Quadrimestre 4"]],
+};
+const NOT_TYPES_DEF = [{ nom: "Interrogation", bloc: "D", poids: 0.5 }, { nom: "Devoir", bloc: "D", poids: 1 }, { nom: "Composition", bloc: "C", poids: 2 }, { nom: "Examen", bloc: "C", poids: 2 }];
+const NOT_GRILLE_ACTUELLE = [[80, "Excellent"], [70, "Très bien"], [60, "Bien"], [50, "Assez bien"]];
+const NOT_GRILLE_MALI = [[80, "Très bien"], [70, "Bien"], [60, "Assez bien"], [50, "Passable"]];
+const NOT_LIB_PRESET = { MALI: "Mali / Afrique de l'Ouest", FRANCE: "France / système francophone standard", ANGLO: "Système anglophone (/100 et lettres)", PERSO: "Personnalisé" };
+
+function notationDefaut() {
+  return {
+    v: 1, preset: "MALI", type_periodes: "TRIMESTRE",
+    periodes: NOT_PERIODES.TRIMESTRE.map(([id, nom]) => ({ id, nom, coef: 1 })),
+    decimales: 2,
+    mode_matiere: 1, poids_devoirs: 1, poids_compo: 2,
+    types: NOT_TYPES_DEF.map((t) => ({ ...t })),
+    mode_annuel: 1,
+    grille: NOT_GRILLE_ACTUELLE.map((r) => [...r]), libelle_plancher: "Passable", libelle_insuffisant: "Insuffisant",
+    admis: "Admis(e) en classe supérieure", refus: "Non admis(e) — à revoir",
+  };
+}
+
+/** Nettoie n'importe quelle configuration (absente, ancienne, tronquée, corrompue) : chaque champ retombe sur sa valeur par défaut. */
+function normNotation(raw, ecole) {
+  const d = notationDefaut(), r = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  const num = (v, def, min, max) => { if (v === "" || v === null || v === undefined) return def; const x = Number(v); return Number.isFinite(x) && x >= min && x <= max ? x : def; };
+  const txt = (v, def, n = 60) => { const s = typeof v === "string" ? v.trim().slice(0, n) : ""; return s || def; };
+  const c = { ...d };
+  c.preset = ["MALI", "FRANCE", "ANGLO", "PERSO"].includes(r.preset) ? r.preset : d.preset;
+  const tp = ["TRIMESTRE", "SEMESTRE", "QUADRI"].includes(r.type_periodes) ? r.type_periodes : (ecole && ecole.type_periode === "SEMESTRE" ? "SEMESTRE" : "TRIMESTRE");
+  c.type_periodes = tp;
+  const rp = Array.isArray(r.periodes) ? r.periodes : [];
+  c.periodes = NOT_PERIODES[tp].map(([id, nom]) => { const o = rp.find((x) => x && x.id === id) || {}; return { id, nom: txt(o.nom, nom, 40), coef: num(o.coef, 1, 0, 100) }; });
+  c.decimales = Math.round(num(r.decimales, 2, 0, 3));
+  c.mode_matiere = [1, 2, 3].includes(Number(r.mode_matiere)) ? Number(r.mode_matiere) : 1;
+  c.poids_devoirs = num(r.poids_devoirs, 1, 0, 100); c.poids_compo = num(r.poids_compo, 2, 0, 100);
+  const ty = Array.isArray(r.types) ? r.types.filter((t) => t && typeof t.nom === "string" && t.nom.trim()).slice(0, 12).map((t) => ({ nom: t.nom.trim().slice(0, 30), bloc: t.bloc === "C" ? "C" : "D", poids: num(t.poids, 1, 0, 100) })) : [];
+  c.types = ty.length ? ty : d.types;
+  c.mode_annuel = [1, 2, 3].includes(Number(r.mode_annuel)) ? Number(r.mode_annuel) : 1;
+  if (Array.isArray(r.grille)) {
+    c.grille = r.grille.filter((x) => Array.isArray(x)).map((x) => [num(x[0], NaN, 0, 100), txt(x[1], "", 40)]).filter((x) => Number.isFinite(x[0]) && x[1]).slice(0, 12).sort((a, b) => b[0] - a[0]);
+  }
+  c.libelle_plancher = txt(r.libelle_plancher, d.libelle_plancher, 40); c.libelle_insuffisant = txt(r.libelle_insuffisant, d.libelle_insuffisant, 40);
+  c.admis = txt(r.admis, d.admis, 80); c.refus = txt(r.refus, d.refus, 80);
+  return c;
+}
+
+/* Configuration active (celle de l'école connectée, ou celle du portail parents). */
+let NOTATION = normNotation(null, null);
+let NOT_EXPLICITE = false;
+function appliquerNotation(raw, ecole) {
+  NOTATION = normNotation(raw, ecole);
+  NOT_EXPLICITE = !!(raw && typeof raw === "object" && !Array.isArray(raw) && Object.keys(raw).length);
+  if (NOT_EXPLICITE) {                                    // configuration enregistrée : elle décide du découpage de l'année
+    PERIODES.length = 0; NOTATION.periodes.forEach((p) => PERIODES.push([p.id, p.nom]));
+    if (typeof BUL !== "undefined" && BUL.per !== "A" && !PERIODES.some((p) => p[0] === BUL.per)) BUL.per = PERIODES[0][0];
+  }
+}
+/** Chargée à chaque navigation (mise en cache 60 s) ; ne lève jamais d'erreur : en cas de souci, on garde les valeurs par défaut. */
+let NOT_CACHE = { k: "", t: 0 };
+async function chargerNotation(e, force) {
+  try {
+    const k = e && e.ecole ? String(e.ecole.id || e.ecole.nom_ecole) : "";
+    if (!force && NOT_CACHE.k === k && Date.now() - NOT_CACHE.t < 60000) return;
+    const raw = await API.notationGet();
+    appliquerNotation(raw, e && e.ecole); NOT_CACHE = { k, t: Date.now() };
+  } catch (_) { appliquerNotation(null, e && e.ecole); }
+}
+
+/* ---------- Calcul d'une moyenne de matière à partir de notes [{v, t}] ---------- */
+const notTypeDe = (t) => { const k = nm(t); return k ? NOTATION.types.find((x) => nm(x.nom) === k) : null; };
+function moySujet(vals) {
+  if (!vals.length) return null;
+  const C = NOTATION, moy = (a) => a.reduce((s, x) => s + x, 0) / a.length, simple = () => moy(vals.map((x) => x.v));
+  if (C.mode_matiere === 3) return simple();                                   // Mode 3 : moyenne arithmétique simple
+  if (C.mode_matiere === 2) {                                                  // Mode 2 : pondération par type d'évaluation
+    let s = 0, w = 0;
+    vals.forEach((x) => { const ty = notTypeDe(x.t) || notTypeDe("Devoir"), p = ty ? ty.poids : 1; s += x.v * p; w += p; });
+    return w > 0 ? s / w : simple();
+  }
+  const D = [], K = [];                                                        // Mode 1 : bloc Devoirs / bloc Composition
+  vals.forEach((x) => { const ty = notTypeDe(x.t); (ty && ty.bloc === "C" ? K : D).push(x.v); });
+  if (D.length && K.length) { const w = C.poids_devoirs + C.poids_compo; return w > 0 ? (moy(D) * C.poids_devoirs + moy(K) * C.poids_compo) / w : simple(); }
+  return D.length ? moy(D) : moy(K);                                           // devoirs seuls, ou composition seule
+}
+
+/** Moyennes d'un élève pour une période (« T1 », « S2 »…) ou pour l'année (« A »). Même format de retour qu'avant. */
+function moyennesEleve(nom, notes, matieres, per) {
+  const C = NOTATION, cible = nm(nom), par = {};
+  (notes || []).forEach((n) => {
+    if (nm(n.eleve) !== cible || n.note === "" || n.note == null || !Number.isFinite(Number(n.note))) return;   // cases vides et valeurs illisibles : jamais comptées comme 0
+    if (per !== "A" && n.periode !== per) return;
+    const g = (par[nm(n.matiere)] = par[nm(n.matiere)] || { matiere: n.matiere, tous: [], pp: {} }), o = { v: Number(n.note), t: n.type };
+    g.tous.push(o); (g.pp[n.periode] = g.pp[n.periode] || []).push(o);
+  });
+  const lignes = Object.values(par).map((g) => {
+    const m = (matieres || []).find((x) => nm(x.nom) === nm(g.matiere)), coef = Number(m && m.coef) || 1;
+    let moy;
+    if (per === "A" && C.mode_annuel !== 3) {                                  // Options 1 et 2 : on moyenne les périodes (celles qui ont des notes)
+      let s = 0, w = 0;
+      Object.keys(g.pp).forEach((id) => { const cp = C.periodes.find((p) => p.id === id), c = C.mode_annuel === 2 && cp ? cp.coef : 1; if (c > 0) { s += moySujet(g.pp[id]) * c; w += c; } });
+      moy = w > 0 ? s / w : moySujet(g.tous);
+    } else moy = moySujet(g.tous);                                             // Option 3 (cumul brut) ou période isolée
+    return { matiere: g.matiere, moy, coef };
+  });
+  const sc = lignes.reduce((a, l) => a + l.coef, 0);                           // les matières sans note ne figurent pas dans les lignes : elles n'entrent pas dans les coefficients
+  return { lignes, moyenne: sc ? lignes.reduce((a, l) => a + l.moy * l.coef, 0) / sc : null };
+}
+
+/** Appréciation d'après la grille de l'école (pourcentage de la note maximale). */
+const apprec = (m, mx, ps) => {
+  if (m === null || m === undefined || Number.isNaN(m)) return "";
+  const C = NOTATION; if (m < ps) return C.libelle_insuffisant;
+  const p = mx > 0 ? (m / mx) * 100 : 0, r = C.grille.find((x) => p >= x[0] - 1e-9);
+  return r ? r[1] : C.libelle_plancher;
+};
+/** Décision de fin d'année (vide si pas de moyenne annuelle). */
+const decisionAnnuelle = (m, ps) => (m === null || m === undefined || Number.isNaN(m) ? "" : m >= ps ? NOTATION.admis : NOTATION.refus);
+
+/* ---------- Préréglages par zone ---------- */
+function notationPreset(code) {
+  const c = notationDefaut(), o = { max: 20, passage: 10, echelle_type: "NOMBRE" };
+  if (code === "FRANCE") {                          // trimestres, moyenne simple par matière, moyenne des périodes, mentions usuelles
+    c.preset = "FRANCE"; c.mode_matiere = 3; c.mode_annuel = 1; c.grille = NOT_GRILLE_MALI.map((r) => [...r]);
+  } else if (code === "ANGLO") {                    // /100, passage 50, lettres, trimestres « Term », pondération par type d'évaluation
+    c.preset = "ANGLO"; o.max = 100; o.passage = 50; o.echelle_type = "LETTRES";
+    c.periodes = c.periodes.map((p, i) => ({ ...p, nom: "Term " + (i + 1) }));
+    c.types = [{ nom: "Quiz", bloc: "D", poids: 0.5 }, { nom: "Test", bloc: "D", poids: 1 }, { nom: "Exam", bloc: "C", poids: 2 }];
+    c.mode_matiere = 2; c.mode_annuel = 1;
+    c.grille = [[80, "Excellent"], [70, "Very good"], [60, "Good"], [50, "Fair"]]; c.libelle_plancher = "Pass"; c.libelle_insuffisant = "Fail";
+    c.admis = "Promoted to next class"; c.refus = "Not promoted — to review";
+  }                                                  // MALI : valeurs par défaut telles quelles
+  return { cfg: c, ...o };
+}
+/* ======================================================================
    LOT 6 (suite) — Bulletins, statistiques, cartes scolaires, communication, archives, corbeille
    ====================================================================== */
 const DATA_COLLS = ["inscriptions", "remises", "depenses", "stocks", "compta", "contrats", "conges", "pointage", "cantine", "transport", "bibliotheque", "preinscriptions", "portail", "eleves", "classes", "matieres", "notes", "presences", "discipline", "cahier", "edt", "examens", "enseignants", "personnel", "finances"];
@@ -2781,25 +2930,18 @@ function pageScol(code, lib, build) {
 const charger = (cy, noms) => chargerCtx(cy, noms);
 
 /* ---------- Calculs pédagogiques (notes sur l'échelle de l'école) ---------- */
-function moyennesEleve(nom, notes, matieres, per) {
-  const par = {};
-  notes.filter((n) => nm(n.eleve) === nm(nom) && (per === "A" || n.periode === per) && n.note !== "" && n.note != null).forEach((n) => { (par[nm(n.matiere)] = par[nm(n.matiere)] || { matiere: n.matiere, v: [] }).v.push(Number(n.note)); });
-  const lignes = Object.values(par).map((g) => { const m = matieres.find((x) => nm(x.nom) === nm(g.matiere)), coef = Number(m && m.coef) || 1; return { matiere: g.matiere, moy: g.v.reduce((a, b) => a + b, 0) / g.v.length, coef }; });
-  const sc = lignes.reduce((a, l) => a + l.coef, 0);
-  return { lignes, moyenne: sc ? lignes.reduce((a, l) => a + l.moy * l.coef, 0) / sc : null };
-}
+/* Lot 19 : moyennesEleve(), apprec() et decisionAnnuelle() sont désormais dans 6895_notation.js (moteur paramétrable, défaut Mali) — mêmes noms, mêmes résultats de forme. */
 function classement(classe, D, per) {
   const els = D.eleves.filter((x) => nm(x.classe) === nm(classe)), L = els.map((x) => ({ e: x, ...moyennesEleve(x.nom, D.notes, D.matieres, per) }));
   const rk = L.filter((x) => x.moyenne !== null).sort((a, b) => b.moyenne - a.moyenne); rk.forEach((x, i) => { x.rang = i > 0 && Math.abs(rk[i - 1].moyenne - x.moyenne) < 1e-9 ? rk[i - 1].rang : i + 1; });
   return { liste: [...rk, ...L.filter((x) => x.moyenne === null)], n: rk.length };
 }
-const apprec = (m, mx, ps) => (m === null ? "" : m / mx >= .8 ? "Excellent" : m / mx >= .7 ? "Très bien" : m / mx >= .6 ? "Bien" : m / mx >= .5 && m >= ps ? "Assez bien" : m >= ps ? "Passable" : "Insuffisant");
 const perLib = (p) => (p === "A" ? "Année complète" : (PERIODES.find((x) => x[0] === p) || [0, p])[1]);
 
 function bulletinHTML(e, D, x, classe, per, n) {
   if (D.cy === "PRO") return bulletinProHTML(e, D, x, classe, per, n);
   const mx = e.ecole.echelle_note_max, ps = e.ecole.echelle_note_passage, abs = D.presences.filter((p) => nm(p.eleve) === nm(x.e.nom) && p.statut !== "Retard" && p.statut !== "Justifié").length, ret = D.presences.filter((p) => nm(p.eleve) === nm(x.e.nom) && p.statut === "Retard").length;
-  const dec = per === "A" && x.moyenne !== null ? (x.moyenne >= ps ? "Admis(e) en classe supérieure" : "Non admis(e) — à revoir") : "";
+  const dec = per === "A" ? decisionAnnuelle(x.moyenne, ps) : "";
   return `<section class="bul"><h3 style="text-align:center;margin:0 0 8px">BULLETIN DE NOTES — ${esc(perLib(per))} — ${esc(anneeScolaire())}</h3>
     <table class="t"><tbody><tr><th>Élève</th><td><b>${esc(x.e.nom)}</b></td><th>Matricule</th><td>${esc(x.e.matricule || "—")}</td></tr><tr><th>Classe</th><td>${esc(classe)}</td><th>Effectif classé</th><td>${n}</td></tr></tbody></table>
     <table class="t" style="margin-top:8px"><thead><tr><th>Matière</th><th class="c">Coef.</th><th class="c">Moyenne /${fmt(mx)}</th><th class="c">Points</th><th>Appréciation</th></tr></thead><tbody>${x.lignes.map((l) => `<tr><td>${esc(l.matiere)}</td><td class="c">${l.coef}</td><td class="c ${l.moy < ps ? "note-bad" : ""}">${fnote(l.moy, e)}</td><td class="c">${f2(l.moy * l.coef)}</td><td>${apprec(l.moy, mx, ps)}</td></tr>`).join("") || `<tr><td colspan="5" class="empty">Aucune note enregistrée</td></tr>`}</tbody>
@@ -3165,7 +3307,7 @@ addRoute("app", /^\/app\/centres$/, async (m, e) => {
    Réutilise IMPORT_SPEC (mêmes colonnes, mêmes règles, mêmes doublons) ; ne remplace aucun import existant. */
 const IG_ORDRE = ["classes", "matieres", "enseignants", "personnel", "eleves", "notes"];
 const IG_LIB = { classes: "Classes", matieres: "Matières et coefficients", enseignants: "Enseignants", personnel: "Personnel", eleves: "Élèves", notes: "Notes" };
-const IG_CLE = (c) => IMPORT_SPEC[c].cle || (c === "notes" ? (x) => nm(x.eleve) + "|" + nm(x.matiere) + "|" + x.periode : null);
+const IG_CLE = (c) => IMPORT_SPEC[c].cle || (c === "notes" ? (x) => nm(x.eleve) + "|" + nm(x.matiere) + "|" + x.periode + "|" + nm(x.type) : null);
 async function igNomsFeuilles(buf) {
   const z = await unzipRead(buf), d = await z.get("xl/workbook.xml"); if (!d) return [];
   return Array.from(new DOMParser().parseFromString(new TextDecoder().decode(d), "application/xml").getElementsByTagName("sheet")).map((s) => s.getAttribute("name") || "");
@@ -3739,6 +3881,7 @@ addRoute("pub", /^\/portail\/([\w-]+)$/, async (m, e) => {
   if (!PORT || PORT.tid !== tid) { portailAcces(tid, info, entete); return; }
   try { const fr = await API.portailConsulter(tid, PORT.mat, PORT.tel); if (fr && fr.erreur) { PORT = null; sessionStorage.removeItem("gs_portail_sess"); toast("Session expirée : reconnectez-vous.", "bad"); return route(); } if (fr) PORT.d = fr; } catch (_) { /* on garde la dernière version */ }
   const d = PORT.d, el = d.eleve, mx = nz(d.ecole.echelle_note_max) || 20, ps = nz(d.ecole.echelle_note_passage) || 10, cur = { symbole: d.ecole.devise }, mny = (n) => fmt(n) + " " + cur.symbole;
+  appliquerNotation(d.ecole.notation || null, d.ecole); NOT_CACHE = { k: "", t: 0 };   /* Lot 19 : le portail applique la notation de l'école */
   const mo = moyennesEleve(el.nom, d.notes, d.matieres, "A"), fi = situationFin(el.nom, d.finances, d.remises, aujourdhui()), abs = d.presences.filter((p) => p.statut === "Absent" || p.statut === "Justifié" || p.statut === "Retard");
   ACT["pt-quit"] = async () => { const j = PORT && PORT.tel; PORT = null; sessionStorage.removeItem("gs_portail_sess"); if (j) await API.portailDeconnexion(j); route(); };
   const envoi = (titre, type, types, hint) => formModal({ title: titre, submit: "Envoyer à l'école", fields: [...(types ? [{ name: "type", label: "Objet", type: "select", options: types.map((x) => [x, x]) }] : []), { name: "msg", label: "Votre message", type: "textarea", required: true, placeholder: hint || "" }, { name: "email", label: "Votre e-mail (facultatif — pour être prévenu de la réponse)", type: "email", value: PORT.email || "" }],
@@ -4482,7 +4625,7 @@ function studioSubst(tpl, vars) { return tpl.replace(/\{\{\s*([a-z_0-9]+)\s*\}\}
 function sbDonnees(e, D, x, classe, per, n) {
   const mx = +e.ecole.echelle_note_max || 20, ps = +e.ecole.echelle_note_passage || 10, nom = x.e.nom;
   const pr = D.presences || [], abs = pr.filter((p) => nm(p.eleve) === nm(nom) && p.statut !== "Retard" && p.statut !== "Justifié").length, ret = pr.filter((p) => nm(p.eleve) === nm(nom) && p.statut === "Retard").length;
-  const dec = per === "A" && x.moyenne !== null ? (x.moyenne >= ps ? "Admis(e) en classe supérieure" : "Non admis(e) — à revoir") : "";
+  const dec = per === "A" ? decisionAnnuelle(x.moyenne, ps) : "";
   let app = ""; try { app = appreciationAuto(x, D, e, per, n) || ""; } catch (_) { app = ""; }
   const cs = sbClasse(D, classe, per), code = h32([e.ecole.id, x.e.matricule, per, x.moyenne == null ? "" : x.moyenne.toFixed(3), anneeScolaire()].join("|"));
   return { mx, ps, abs, ret, dec, app, cs, code, annee: anneeScolaire() };
@@ -5255,6 +5398,149 @@ assistantRepondre = async function (q, e, DAT) {
   const sg = f.previousElementSibling; if (sg && !sg.querySelector("[data-q='Brief du jour']")) sg.insertAdjacentHTML("afterbegin", `<button class="btn sm" data-act="as-ask" data-q="Brief du jour">☀ Brief du jour</button><button class="btn sm line" data-act="as-ask" data-q="Graphique des effectifs par classe">📊 Graphique</button>`);
   if (!AS2.brief && typeof AST !== "undefined" && !AST.log.length && canR("tableau")) { AS2.brief = true; setTimeout(() => { try { if (document.getElementById("asq")) ACT["as-ask"]({ dataset: { q: "Brief du jour" } }); } catch (_) { /* silencieux */ } }, 400); }
 }; }
+/* ======================================================================
+   LOT 19 — Page « Paramètres pédagogiques et notation » + type d'évaluation des notes
+   Route : #/app/notation  (lecture pour les profils autorisés, modification réservée au directeur)
+   Rien n'est enregistré tant que le directeur n'a pas cliqué sur « Enregistrer » (les préréglages
+   ne font que remplir le formulaire). Les écoles qui n'ont rien enregistré restent sur le modèle Mali.
+   ====================================================================== */
+
+/* ---------- Notes : type d'évaluation (facultatif ; une note sans type compte comme un Devoir) ---------- */
+COLL.notes.cols = [...COLL.notes.cols, ["type", "Type", 1]];
+COLL.notes.f = ((old) => (cy, c) => {
+  const l = old(cy, c), i = l.findIndex((f) => f.name === "note");
+  const noms = NOTATION.types.map((t) => t.nom), dev = noms.find((n) => nm(n) === "devoir"), ordre = dev ? [dev, ...noms.filter((n) => n !== dev)] : noms;
+  const champ = { name: "type", label: "Type d'évaluation", type: "select", options: ordre.map((n) => [n, n]), hint: "Devoir par défaut. Sert au calcul de la moyenne de la matière selon les réglages de l'école." };
+  return i < 0 ? l : [...l.slice(0, i), champ, ...l.slice(i)];
+})(COLL.notes.f);
+if (typeof IMPORT_SPEC !== "undefined" && IMPORT_SPEC.notes) {
+  const sp = IMPORT_SPEC.notes;
+  if (!sp.cols.some((c) => c[0] === "type")) sp.cols = [...sp.cols, ["type", "Type d'évaluation", ["type", "type evaluation", "evaluation", "nature"], 0, (v) => { const s = String(v ?? "").trim(), t = notTypeDe(s); return t ? t.nom : s; }]];
+}
+
+/* ---------- Page de paramétrage ---------- */
+let NF = null;                                   // brouillon du formulaire { cfg, max, passage, echelle_type }
+const nfGet = (o, path) => path.split(".").reduce((a, k) => (a === undefined || a === null ? undefined : a[k]), o);
+const nfSet = (o, path, v) => { const ks = path.split("."), last = ks.pop(); const t = ks.reduce((a, k) => a[k], o); t[last] = v; };
+const nfCopie = (x) => JSON.parse(JSON.stringify(x));
+const NF_LIB_PER = { TRIMESTRE: "Trimestres (3 périodes)", SEMESTRE: "Semestres (2 périodes)", QUADRI: "Quadrimestres (4 périodes)" };
+
+function nfRender(dis) {
+  const c = NF.cfg, d = dis ? "disabled" : "", I = (path, extra = "") => `data-p="${path}" ${extra} ${d}`;
+  const rad = (path, val, titre, desc) => `<label class="card" style="display:block;padding:12px 14px;margin:0 0 8px;cursor:pointer;${Number(nfGet(NF, path)) === val ? "border-color:var(--g2)" : ""}"><input type="radio" style="accent-color:#b8892b" name="${path}" value="${val}" data-p="${path}" data-s="1" data-num="1" ${Number(nfGet(NF, path)) === val ? "checked" : ""} ${d}> <b>${titre}</b><div class="mut sm" style="margin:4px 0 0 22px">${desc}</div></label>`;
+  const num = (path, label, o = {}) => `<div class="f" style="margin:0"><label>${label}</label><input type="number" step="${o.step || "any"}" min="${o.min ?? 0}" ${o.max !== undefined ? `max="${o.max}"` : ""} value="${esc(nfGet(NF, path) ?? "")}" ${I(path)}></div>`;
+  const periodes = `<div class="grid2" style="margin-top:8px">${c.periodes.map((p, i) => `<div class="f" style="margin:0"><label>Nom de la période ${i + 1} <span class="mut sm">(code ${p.id})</span></label><input value="${esc(p.nom)}" maxlength="40" ${I("cfg.periodes." + i + ".nom")}></div>`).join("")}</div>`;
+  const types = `<div class="tw"><table class="t"><thead><tr><th>Type d'évaluation</th>${c.mode_matiere === 1 ? "<th>Bloc</th>" : ""}${c.mode_matiere === 2 ? "<th>Poids</th>" : ""}<th></th></tr></thead><tbody>${c.types.map((t, i) => `<tr><td><input value="${esc(t.nom)}" maxlength="30" ${I("cfg.types." + i + ".nom")}></td>${c.mode_matiere === 1 ? `<td><select ${I("cfg.types." + i + ".bloc")}><option value="D" ${t.bloc === "D" ? "selected" : ""}>Devoirs / contrôle continu</option><option value="C" ${t.bloc === "C" ? "selected" : ""}>Composition / examen</option></select></td>` : ""}${c.mode_matiere === 2 ? `<td><input type="number" step="any" min="0" style="width:90px" value="${esc(t.poids)}" ${I("cfg.types." + i + ".poids")}></td>` : ""}<td>${dis ? "" : `<button type="button" class="btn ghost" data-act="nt-type-del" data-i="${i}" title="Retirer">✕</button>`}</td></tr>`).join("")}</tbody></table></div>${dis ? "" : `<button type="button" class="btn line" data-act="nt-type-add" style="margin-top:8px">+ Ajouter un type</button>`}`;
+  const grille = `<div class="tw"><table class="t"><thead><tr><th>À partir de (% de la note maximale)</th><th>Appréciation</th><th></th></tr></thead><tbody>${c.grille.map((r, i) => `<tr><td><input type="number" step="any" min="0" max="100" style="width:110px" value="${esc(r[0])}" ${I("cfg.grille." + i + ".0")}> %</td><td><input value="${esc(r[1])}" maxlength="40" ${I("cfg.grille." + i + ".1")}></td><td>${dis ? "" : `<button type="button" class="btn ghost" data-act="nt-gr-del" data-i="${i}" title="Retirer">✕</button>`}</td></tr>`).join("")}</tbody></table></div>`;
+  return `
+  <div class="card"><h3>Modèle de départ</h3>
+    <p class="mut sm" style="margin-top:0">Choisissez le modèle le plus proche de votre système, puis ajustez-le. Le modèle <b>Mali</b> est appliqué tant que rien n'est enregistré. Charger un modèle remplit seulement le formulaire : rien n'est modifié avant « Enregistrer ».</p>
+    <div style="display:flex;gap:10px;align-items:end;flex-wrap:wrap"><div class="f" style="margin:0;min-width:260px"><label>Modèle</label><select id="nt-preset" ${d}>${Object.entries(NOT_LIB_PRESET).map(([k, l]) => `<option value="${k}" ${k === c.preset ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div>
+      ${dis ? "" : `<button type="button" class="btn line" data-act="nt-preset">Charger ce modèle</button>`}</div>
+    <p class="mut sm" style="margin:8px 0 0">Les modèles « France » et « Anglophone » sont des points de départ courants, à vérifier selon la réglementation de votre établissement.</p></div>
+
+  <div class="card"><h3>A. Découpage de l'année et échelle de notes</h3>
+    <div class="grid2"><div class="f" style="margin:0"><label>Découpage de l'année</label><select ${I("cfg.type_periodes")} data-s="1">${Object.entries(NF_LIB_PER).map(([k, l]) => `<option value="${k}" ${k === c.type_periodes ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+      <div class="f" style="margin:0"><label>Barème d'affichage</label><select ${I("echelle_type")}><option value="NOMBRE" ${NF.echelle_type !== "LETTRES" ? "selected" : ""}>Nombre</option><option value="LETTRES" ${NF.echelle_type === "LETTRES" ? "selected" : ""}>Nombre et lettre (A à F)</option></select></div></div>
+    ${periodes}
+    <div class="grid2" style="margin-top:8px">${num("max", "Note maximale de l'école", { min: 1, max: 1000 })}${num("passage", "Note de passage (moyenne)", { min: 0 })}</div>
+    <div class="f" style="margin:8px 0 0;max-width:320px"><label>Décimales affichées</label><select ${I("cfg.decimales")} data-num="1">${[0, 1, 2, 3].map((n) => `<option value="${n}" ${c.decimales === n ? "selected" : ""}>${n}</option>`).join("")}</select><div class="hint">Le classement se fait toujours sur la valeur exacte, jamais sur la valeur arrondie.</div></div>
+    <p class="mut sm" style="margin:8px 0 0">⚠ Changez le découpage de l'année en début d'année scolaire : les notes déjà saisies gardent le code de leur période (T1, S1, Q1…).</p></div>
+
+  <div class="card"><h3>B. Calcul de la moyenne d'une matière</h3>
+    ${rad("cfg.mode_matiere", 1, "Devoirs + Composition (modèle Mali)", "(Moyenne des devoirs × poids devoirs + note de composition × poids composition) ÷ (somme des poids). S'il n'y a que des devoirs, ou que la composition, on prend uniquement ce qui existe.")}
+    ${c.mode_matiere === 1 ? `<div class="grid2" style="margin:0 0 10px 22px">${num("cfg.poids_devoirs", "Poids des devoirs")}${num("cfg.poids_compo", "Poids de la composition")}</div>` : ""}
+    ${rad("cfg.mode_matiere", 2, "Moyenne pondérée par type d'évaluation", "Chaque note compte selon le poids de son type (ex. interrogation 0,5 ; devoir 1 ; examen 2).")}
+    ${rad("cfg.mode_matiere", 3, "Moyenne simple", "Moyenne arithmétique de toutes les notes de la matière (comportement d'avant la version 19).")}
+    ${c.mode_matiere !== 3 ? `<h4 style="margin:14px 0 6px">Types d'évaluation</h4><p class="mut sm" style="margin-top:0">Ils apparaissent dans la saisie des notes. Une note sans type compte comme « Devoir ».</p>${types}` : ""}
+    <h4 style="margin:16px 0 6px">Vérifier avec un exemple</h4>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end"><div class="f" style="margin:0"><label>Notes de devoirs (séparées par ;)</label><input id="ap-d" value="12; 14" placeholder="12; 14"></div><div class="f" style="margin:0"><label>Note de composition</label><input id="ap-c" value="15" placeholder="15"></div><div style="padding-bottom:8px">→ moyenne de la matière : <b id="ap-r">—</b></div></div></div>
+
+  <div class="card"><h3>C. Calcul de la moyenne annuelle</h3>
+    ${rad("cfg.mode_annuel", 1, "Moyenne des périodes (modèle Mali)", "Moyenne des moyennes de chaque période, en ne comptant que les périodes où l'élève a des notes.")}
+    ${rad("cfg.mode_annuel", 2, "Moyenne pondérée des périodes", "Chaque période a un coefficient (ex. T1 = 1, T2 = 1, T3 = 2).")}
+    ${c.mode_annuel === 2 ? `<div class="grid2" style="margin:0 0 10px 22px">${c.periodes.map((p, i) => num("cfg.periodes." + i + ".coef", "Coefficient — " + esc(p.nom))).join("")}</div>` : ""}
+    ${rad("cfg.mode_annuel", 3, "Cumul de toutes les notes de l'année", "Toutes les notes de l'année sont regroupées par matière (comportement d'avant la version 19).")}
+    <p class="mut sm" style="margin:6px 0 0">Le calcul se fait matière par matière, puis la moyenne générale est pondérée par les coefficients des matières. Les matières sans note ne comptent pas.</p></div>
+
+  <div class="card"><h3>D. Appréciations</h3>
+    <p class="mut sm" style="margin-top:0">Chaque ligne s'applique à partir de son pourcentage de la note maximale (la plus haute ligne atteinte l'emporte). Sous la note de passage : « ${esc(c.libelle_insuffisant)} ».</p>
+    ${dis ? "" : `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><button type="button" class="btn line" data-act="nt-gr-actuelle">Grille actuelle du logiciel</button><button type="button" class="btn line" data-act="nt-gr-mali">Grille malienne classique</button></div>`}
+    ${grille}${dis ? "" : `<button type="button" class="btn line" data-act="nt-gr-add" style="margin-top:8px">+ Ajouter une ligne</button>`}
+    <div class="grid2" style="margin-top:12px"><div class="f" style="margin:0"><label>Sous la grille, au-dessus de la note de passage</label><input value="${esc(c.libelle_plancher)}" maxlength="40" ${I("cfg.libelle_plancher")}></div><div class="f" style="margin:0"><label>Sous la note de passage</label><input value="${esc(c.libelle_insuffisant)}" maxlength="40" ${I("cfg.libelle_insuffisant")}></div></div>
+    <p class="mut sm" style="margin:6px 0 0">Grille actuelle : 80 % Excellent · 70 % Très bien · 60 % Bien · 50 % Assez bien. Grille malienne classique : 80 % Très bien · 70 % Bien · 60 % Assez bien · 50 % Passable.</p></div>
+
+  <div class="card"><h3>E. Décision de fin d'année</h3>
+    <p class="mut sm" style="margin-top:0">Condition : moyenne générale annuelle supérieure ou égale à la note de passage.</p>
+    <div class="grid2"><div class="f" style="margin:0"><label>Si la condition est remplie</label><input value="${esc(c.admis)}" maxlength="80" ${I("cfg.admis")}></div><div class="f" style="margin:0"><label>Sinon</label><input value="${esc(c.refus)}" maxlength="80" ${I("cfg.refus")}></div></div></div>`;
+}
+
+addRoute("app", /^\/app\/notation$/, async (m, e) => {
+  const dir = e.profil.role === "DIRECTEUR"; if (!e.acces_modules) return go("/app/abonnement"); if (!(ST.perms.parametres && ST.perms.parametres.read)) return go("/app");
+  await chargerNotation(e, true);
+  const dis = !dir;
+  NF = { cfg: nfCopie(NOTATION), max: Number(e.ecole.echelle_note_max) || 20, passage: Number(e.ecole.echelle_note_passage) || 10, echelle_type: e.ecole.echelle_type === "LETTRES" ? "LETTRES" : "NOMBRE" };
+  shellEcole(e, "ecole", "Paramètres pédagogiques et notation", `<div style="max-width:860px;display:grid;gap:18px">
+    <div><a class="btn ghost" href="#/app/ecole">← Paramètres de l'école</a></div>
+    ${dis ? `<div class="card"><span class="pill essai">Lecture seule</span> <span class="mut">Seul le directeur peut modifier ces paramètres.</span></div>` : ""}
+    <form id="nf" style="display:grid;gap:18px"><div id="nfbody" style="display:grid;gap:18px">${nfRender(dis)}</div>
+    ${dis ? "" : `<div><button class="btn lg" type="submit">Enregistrer les paramètres pédagogiques</button></div>`}</form></div>`);
+  const form = $("#nf"), corps = () => $("#nfbody"), redessiner = () => { corps().innerHTML = nfRender(dis); apercu(); };
+  const lire = (el) => {                                       // copie la valeur d'un champ dans le brouillon
+    const p = el.dataset.p; if (!p) return;
+    if (el.type === "radio" && !el.checked) return;
+    let v = el.value; if (el.type === "number" || el.dataset.num) v = v === "" ? "" : Number(v);
+    nfSet(NF, p, v);
+  };
+  const apercu = () => {
+    const r = $("#ap-r"); if (!r) return;
+    const nb = (s) => String(s).split(/[;,\s]+/).map((x) => x.trim().replace(",", ".")).filter((x) => x !== "").map(Number).filter((x) => Number.isFinite(x));
+    const cfg = normNotation(NF.cfg, e.ecole), tD = cfg.types.find((t) => t.bloc === "D"), tC = cfg.types.find((t) => t.bloc === "C");
+    const vals = [...nb($("#ap-d").value).map((v) => ({ v, t: tD && tD.nom })), ...nb($("#ap-c").value).map((v) => ({ v, t: tC && tC.nom }))], sauv = NOTATION;
+    try { NOTATION = cfg; const res = moySujet(vals); r.textContent = res === null ? "—" : f2(res); } finally { NOTATION = sauv; }
+  };
+  form.addEventListener("input", (ev) => { const el = ev.target; if (el.dataset && el.dataset.p && el.dataset.s === undefined && el.type !== "radio") { lire(el); NF.cfg.preset = "PERSO"; } if (el.id === "ap-d" || el.id === "ap-c" || (el.dataset && el.dataset.p)) apercu(); });
+  form.addEventListener("change", (ev) => {
+    const el = ev.target; if (!el.dataset || !el.dataset.p) return; lire(el); NF.cfg.preset = "PERSO";
+    if (el.dataset.p === "cfg.type_periodes") { const tp = NF.cfg.type_periodes, anc = NF.cfg.periodes; NF.cfg.periodes = NOT_PERIODES[tp].map(([id, nom]) => ({ id, nom: (anc.find((x) => x.id === id) || {}).nom || nom, coef: (anc.find((x) => x.id === id) || {}).coef ?? 1 })); }
+    if (el.dataset.s !== undefined || el.dataset.p === "cfg.type_periodes") redessiner(); else apercu();
+  });
+  if (!dir) { apercu(); return; }
+  ACT["nt-preset"] = () => { const code = $("#nt-preset").value; if (code === "PERSO") { NF.cfg.preset = "PERSO"; redessiner(); return; }
+    confirmBox(`Charger le modèle « ${esc(NOT_LIB_PRESET[code])} » ? Les valeurs affichées dans ce formulaire seront remplacées (rien n'est enregistré avant de cliquer sur « Enregistrer »).`, async () => { const p = notationPreset(code); NF = { cfg: p.cfg, max: p.max, passage: p.passage, echelle_type: p.echelle_type }; redessiner(); }, { yes: "Charger le modèle" }); };
+  ACT["nt-type-add"] = () => { NF.cfg.types.push({ nom: "", bloc: "D", poids: 1 }); NF.cfg.preset = "PERSO"; redessiner(); };
+  ACT["nt-type-del"] = (el) => { if (NF.cfg.types.length <= 1) return toast("Gardez au moins un type d'évaluation.", "bad"); NF.cfg.types.splice(Number(el.dataset.i), 1); NF.cfg.preset = "PERSO"; redessiner(); };
+  ACT["nt-gr-add"] = () => { NF.cfg.grille.push(["", ""]); NF.cfg.preset = "PERSO"; redessiner(); };
+  ACT["nt-gr-del"] = (el) => { NF.cfg.grille.splice(Number(el.dataset.i), 1); NF.cfg.preset = "PERSO"; redessiner(); };
+  ACT["nt-gr-actuelle"] = () => { NF.cfg.grille = NOT_GRILLE_ACTUELLE.map((r) => [...r]); NF.cfg.preset = "PERSO"; redessiner(); };
+  ACT["nt-gr-mali"] = () => { NF.cfg.grille = NOT_GRILLE_MALI.map((r) => [...r]); NF.cfg.preset = "PERSO"; redessiner(); };
+  apercu();
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const c = NF.cfg, max = Number(NF.max), ps = Number(NF.passage), err = [];
+    if (!(max > 0 && max <= 1000)) err.push("La note maximale doit être comprise entre 1 et 1000.");
+    if (!(ps >= 0 && ps <= max)) err.push("La note de passage doit être comprise entre 0 et la note maximale.");
+    c.types.forEach((t, i) => { if (!String(t.nom || "").trim()) err.push(`Type d'évaluation n° ${i + 1} : nom manquant.`); });
+    const vus = new Set(); c.types.forEach((t) => { const k = nm(t.nom); if (k && vus.has(k)) err.push(`Le type « ${t.nom} » existe deux fois.`); vus.add(k); });
+    if (Number(c.mode_matiere) === 1 && !c.types.some((t) => t.bloc === "C")) err.push("Pour le calcul Devoirs + Composition, prévoyez au moins un type de bloc « Composition / examen ».");
+    if (Number(c.mode_matiere) === 1 && !c.types.some((t) => t.bloc === "D")) err.push("Pour le calcul Devoirs + Composition, prévoyez au moins un type de bloc « Devoirs ».");
+    c.grille.forEach((r, i) => { if (r[0] === "" || !String(r[1] || "").trim()) err.push(`Appréciation, ligne ${i + 1} : pourcentage et libellé obligatoires.`); });
+    if (err.length) return toast(err[0], "bad");
+    const cfg = normNotation(c, e.ecole), tp = cfg.type_periodes === "SEMESTRE" ? "SEMESTRE" : "TRIMESTRE";
+    const btn = form.querySelector("button[type=submit]"); btn.disabled = true;
+    try {
+      try { await API.notationSet(cfg); }
+      catch (er) { const t = errMsg(er); throw /maj_notation|PGRST202|function/i.test(String(t) + String(er && er.message)) ? new Error("La base de données n'a pas encore reçu la mise à jour « LOT 19 ». Les réglages n'ont pas été enregistrés.") : er; }
+      const changeEcole = max !== Number(e.ecole.echelle_note_max) || ps !== Number(e.ecole.echelle_note_passage) || NF.echelle_type !== (e.ecole.echelle_type || "NOMBRE") || tp !== (e.ecole.type_periode || "TRIMESTRE");
+      if (changeEcole) await API.updateSchool({ devise_affichage: e.ecole.devise_affichage, echelle_note_max: max, echelle_note_passage: ps, echelle_type: NF.echelle_type, type_periode: tp });
+      await chargerNotation(e, true); toast("Paramètres pédagogiques enregistrés", "ok"); route();
+    } catch (er) { toast(errMsg(er), "bad"); }
+    btn.disabled = false;
+  });
+});
+
+/* Perméabilité des imports : les codes de période Q1…Q4 (quadrimestres) sont reconnus */
+perN = ((old) => (v) => { const s = String(v).toUpperCase().replace(/[^A-Z0-9]/g, ""); if (/^Q([1-4])$/.test(s) && PERIODES.some((p) => p[0] === s)) return s; return old(v); })(perN);
 /* ======================================================================
    COMPTABILITÉ (Lot 18) — Référentiels : zones comptables, plan de comptes, modèles d'états financiers, fiscalité.
    Données pures : tout est modifiable depuis « Paramètres comptables » (par l'école) et le référentiel peut être
