@@ -298,6 +298,9 @@ html[data-theme=dark] .appsbtn{background:#16161a}
 .gsearch input{width:100%;padding:12px 16px 12px 44px;border:1px solid var(--line);border-radius:12px;background:var(--w);color:var(--k);font-size:15px}.gsearch input:focus{outline:2px solid var(--g);outline-offset:1px}
 .gres{position:absolute;z-index:30;left:0;right:0;top:100%;margin-top:6px;background:var(--w);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.14);max-height:420px;overflow:auto}
 .gr{display:flex;gap:10px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line);color:var(--k);text-decoration:none}.gr:hover{background:rgba(184,137,43,.10)}.gr small{color:var(--mut);flex:1}.gr em{font-style:normal;color:var(--mut);font-size:12px}
+/* Lot 20 : en-tête et contenus adaptés aux écrans étroits (aucune règle existante retirée) */
+@media(max-width:940px){.topbar{flex-wrap:wrap;row-gap:6px}.topbar h2{order:10;flex:1 1 100%;font-size:19px;overflow:visible;text-overflow:clip;white-space:normal;overflow-wrap:anywhere}.topbar .sp{flex:1}.topbar .hide-sm{display:none}}
+@media(max-width:760px){.content table.t{display:block;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}.content .card{min-width:0;max-width:100%}.content form{min-width:0}.content img{max-width:100%;height:auto}}
 </style>
 <style id="lot8css">
 .as-log{max-height:300px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:8px;min-height:60px}.as-q{margin:8px 0 2px;font-weight:700;color:var(--mut)}.as-r{padding:8px 10px;border-radius:10px;background:rgba(201,162,39,.12)}.alr{display:flex;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);text-decoration:none;color:inherit}.alr:hover{color:var(--g)}

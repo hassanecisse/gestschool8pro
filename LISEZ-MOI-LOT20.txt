@@ -1,0 +1,11 @@
+LOT 20 — Mise à jour combinée (en-tête mobile, page Notation, sécurité)
+
+1) Affichage mobile : le titre de page n'est plus coupé (il passe sur sa propre ligne sur écran étroit),
+   tableaux défilables, page Notation adaptée aux petits écrans. Aucune règle existante retirée.
+2) Sécurité base de données : SQL déjà exécuté en production (supabase/TOUT_EN_UN_LOT20.sql, idempotent).
+   Ferme l'accès des utilisateurs connectés aux fonctions réservées au serveur
+   (valider_paiement, proprietaire_configurer, register_new_school, etc.).
+   Les Edge Functions (service_role) et les fonctions de l'application ne sont pas affectées.
+3) Reste à faire par vous dans le tableau de bord Supabase : Auth > Providers > Email > activer
+   « Leaked password protection » (réglage non modifiable par SQL).
+4) Service worker : version gs-v20-correctifs (les appareils rechargent automatiquement la nouvelle version).
