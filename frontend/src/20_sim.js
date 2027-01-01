@@ -785,6 +785,7 @@ const Sim = (() => {
     /* ----- Super-admin : lectures ----- */
     async adm_tables() { needAdmin(); return clone({ tenants: S.tenants, cycles: S.cycles, abonnements: S.abos, tarifs: S.tarifs, settings: S.settings }); },
     async adm_notifs() { needAdmin(); return clone(S.notifs).map((n) => ({ ...n, ecole: (tenant(n.tenant_id) || {}).nom_ecole })).sort((a, b) => b.id - a.id); },
+    async adm_sauvegarde() { needAdmin(); return { format: "gestschool-sauvegarde-v1", date: new Date().toISOString(), tables: clone(S), erreurs: {} }; },
     async adm_audit() { needAdmin(); return clone(S.audit).map((a) => ({ ...a, ecole: a.tenant_id ? (tenant(a.tenant_id) || {}).nom_ecole || (a.details && a.details.nom_ecole) : null, acteur_email: (userById(a.user_id) || {}).email })).sort((a, b) => b.id - a.id).slice(0, 500); },
 
     /* ----- Lot 4 : double authentification (simulation : le « e-mail » est affiché dans l'écran, rien n'est envoyé) ----- */

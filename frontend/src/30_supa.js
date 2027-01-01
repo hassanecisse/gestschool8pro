@@ -213,6 +213,12 @@ const Supa = (() => {
       return { tenants, cycles, abonnements, tarifs: tarifs.map(tarifMap), settings };
     },
     async adm_notifs() { return ok(await sb.from("notifications_logs").select("*, tenants(nom_ecole)").order("id", { ascending: false }).limit(500)).map((n) => ({ ...n, ecole: n.tenants && n.tenants.nom_ecole })); },
+    async adm_sauvegarde() {   // Lot 22 : copie complète (propriétaire uniquement : la RLS refuse tout autre compte). Aucune écriture, aucun journal côté écoles.
+      const TABLES = ["tenants", "tenant_cycles", "profiles", "cycle_data", "abonnements", "roles_ecole", "roles_permissions_ecole", "permissions_utilisateur", "saas_settings", "tarifs_cycles", "codes_promo"];
+      const out = { format: "gestschool-sauvegarde-v1", date: new Date().toISOString(), tables: {}, erreurs: {} };
+      for (const t of TABLES) { const rows = []; try { for (let d = 0; ; d += 1000) { const r = ok(await sb.from(t).select("*").range(d, d + 999)); rows.push(...r); if (r.length < 1000) break; } out.tables[t] = rows; } catch (er) { out.erreurs[t] = String((er && er.message) || er); } }
+      return out;
+    },
     async adm_audit() { return ok(await sb.from("audit_logs").select("*").order("id", { ascending: false }).limit(500)).map((a) => ({ ...a, ecole: a.details && a.details.nom_ecole })); },
     async otpEnvoyer() { return fn("auth-otp", { action: "envoyer" }); },
     async otpVerifier(code, appareil) { return fn("auth-otp", { action: "verifier", code, appareil, appareil_libelle: navigator.userAgent.slice(0, 120) }); },
