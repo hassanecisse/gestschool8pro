@@ -95,10 +95,19 @@ function moySujet(vals) {
 }
 
 /** Moyennes d'un élève pour une période (« T1 », « S2 »…) ou pour l'année (« A »). Même format de retour qu'avant. */
+/* Lot 21 : index des notes par élève (construit une fois par tableau de notes). Avant, chaque élève relisait TOUTES les notes :
+   800 élèves × 19 200 notes = 15 millions de lectures à chaque page de statistiques. Résultats strictement identiques. */
+const __IDX_NOTES = new WeakMap();
+function notesDe(notes, cible) {
+  if (!notes || !notes.length) return [];
+  let c = __IDX_NOTES.get(notes);
+  if (!c || c.n !== notes.length) { const m = new Map(); for (const n of notes) { const k = nm(n && n.eleve); let l = m.get(k); if (!l) m.set(k, (l = [])); l.push(n); } c = { n: notes.length, m }; __IDX_NOTES.set(notes, c); }
+  return c.m.get(cible) || [];
+}
 function moyennesEleve(nom, notes, matieres, per) {
   const C = NOTATION, cible = nm(nom), par = {};
-  (notes || []).forEach((n) => {
-    if (nm(n.eleve) !== cible || n.note === "" || n.note == null || !Number.isFinite(Number(n.note))) return;   // cases vides et valeurs illisibles : jamais comptées comme 0
+  notesDe(notes, cible).forEach((n) => {
+    if (n.note === "" || n.note == null || !Number.isFinite(Number(n.note))) return;   // cases vides et valeurs illisibles : jamais comptées comme 0
     if (per !== "A" && n.periode !== per) return;
     const g = (par[nm(n.matiere)] = par[nm(n.matiere)] || { matiere: n.matiere, tous: [], pp: {} }), o = { v: Number(n.note), t: n.type };
     g.tous.push(o); (g.pp[n.periode] = g.pp[n.periode] || []).push(o);

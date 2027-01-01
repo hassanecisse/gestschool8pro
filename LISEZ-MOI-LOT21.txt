@@ -22,3 +22,10 @@ LOT 21 — Vitesse, données d'exemple, guides, correction du report financier
 8) Correctif latent : lecture des données avec filtre d'école explicite. Sans lui, le propriétaire / support (qui voit toutes les écoles par RLS)
    aurait eu une erreur dès que 2 écoles possèdent la même collection.
 9) Données d'exemple : chargement et suppression en parallèle (moins d'attente sur réseau lent).
+10) Anticipation des blocages (mesurés sur une école au maximum du quota : 800 élèves, 19 200 notes, téléphone d'entrée de gamme simulé) :
+   - Calcul des moyennes indexé par élève : statistiques 4,5 s -> 0,25 s ; tableau de bord 3,0 s -> 0,28 s ; résultats identiques.
+   - Grandes listes affichées par tranches de 150 lignes (bouton « Afficher plus ») : pages Élèves / Notes 1,4 s -> 0,3 s. Impression et recherche portent sur toute la liste.
+   - Saisies simultanées (2 enseignants, 2 caissiers) : fusion élément par élément au lieu d'un refus ; vrai conflit (même élément, numéro de reçu ou matricule pris) : refus comme avant.
+   - Homonymes : un nom identique est refusé à la création (notes, présences et paiements sont rattachés au nom) ; les fiches déjà en double restent modifiables.
+   - Correction d'un nom : les notes, présences, paiements, remises, inscriptions et examens suivent (avant : ils se détachaient de l'élève).
+À FAIRE PAR VOUS (hors code) : voir le message de livraison (offre Supabase gratuite, SMTP Auth, pg_cron, sauvegardes).

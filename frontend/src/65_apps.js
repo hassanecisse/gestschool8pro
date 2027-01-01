@@ -84,6 +84,51 @@ async function chargerCtx(cy, noms) {
   const o = {};
   if (noms.length > 1 && API.dataGetMulti) { try { const M = await API.dataGetMulti(cy, noms); noms.forEach((n) => { o[n] = M[n] ? M[n].payload.filter((x) => !x._del) : []; }); return o; } catch (_) { /* repli : lectures unitaires ci-dessous */ } }
   await Promise.all(noms.map(async (n) => { try { o[n] = (await API.dataGet(cy, n)).payload.filter((x) => !x._del); } catch (_) { o[n] = []; } })); return o; }
+/* Lot 21 : deux personnes qui enregistrent en même temps (ex. deux enseignants qui saisissent des notes).
+   Avant : la seconde était refusée (CONFLIT_VERSION). Maintenant : ses changements sont fusionnés, élément par élément (identifiant),
+   dans la version la plus récente — sauf vrai conflit (même élément modifié par les deux, numéro/matricule déjà pris) : alors refus comme avant. */
+const __canon = (v) => JSON.stringify(v, (k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.keys(x).sort().reduce((o, c) => ((o[c] = x[c]), o), {}) : x));
+function fusionner(base, next, frais) {
+  if (![base, next, frais].every(Array.isArray)) return null;
+  const B = new Map(base.map((x) => [x && x.id, x])), N = new Map(next.map((x) => [x && x.id, x])), F = new Map(frais.map((x) => [x && x.id, x]));
+  if ([...B.keys(), ...N.keys(), ...F.keys()].some((k) => k === undefined || k === null)) return null;
+  const res = frais.slice(), pos = (id) => res.findIndex((x) => x.id === id);
+  for (const [id, n] of N) {
+    const b = B.get(id), f = F.get(id);
+    if (!B.has(id)) {                                                      // ajouté par moi
+      if (F.has(id)) { if (__canon(f) !== __canon(n)) return null; continue; }
+      for (const cle of ["numero", "matricule"]) { const v = String(n && n[cle] || "").trim().toLowerCase(); if (v && frais.some((x) => String(x && x[cle] || "").trim().toLowerCase() === v)) return null; }
+      res.push(n);
+    } else if (__canon(b) !== __canon(n)) {                                // modifié par moi
+      if (!F.has(id) || __canon(f) !== __canon(b)) return null;           // supprimé ou modifié aussi par l'autre : vrai conflit
+      res[pos(id)] = n;
+    }
+  }
+  for (const [id, b] of B) if (!N.has(id)) {                               // supprimé par moi
+    if (!F.has(id)) continue;
+    if (__canon(F.get(id)) !== __canon(b)) return null;
+    res.splice(pos(id), 1);
+  }
+  return res;
+}
+async function fusionSauver(cy, coll, base, next) {
+  for (let t = 0; t < 3; t++) {
+    const fr = await API.dataGet(cy, coll), res = fusionner(base, next, fr.payload); if (!res) return null;
+    try { const v = await API.dataSave(cy, coll, res, fr.version); return { version: v, payload: res }; } catch (e) { if (e.code !== "CONFLIT_VERSION") throw e; }
+  }
+  return null;
+}
+/* Lot 21 : les notes, présences, paiements… désignent l'élève par son nom. Si le nom est corrigé, on met à jour ces références. */
+const REF_ELEVE = ["notes", "presences", "discipline", "finances", "remises", "inscriptions", "examens"];
+async function renommerEleves(cy, ren) {
+  let echec = 0;
+  await Promise.all(REF_ELEVE.map(async (c) => { try {
+    const d = await API.dataGet(cy, c); let n = 0;
+    const out = d.payload.map((x) => { if (x && typeof x.eleve === "string" && ren.has(nm(x.eleve))) { n++; return { ...x, eleve: ren.get(nm(x.eleve)) }; } return x; });
+    if (n) await API.dataSave(cy, c, out, d.version);
+  } catch (_) { echec++; } }));
+  if (echec) toast("Nom modifié, mais " + echec + " rubrique(s) n'ont pas pu être mises à jour (droits insuffisants ou modification simultanée). Vérifiez les notes et paiements de cet élève.", "bad");
+}
 async function renderCollModule(e, M) {
   const coll = M.code, cfg0 = COLL[coll], P = ST.perms[coll], mx = e.ecole.echelle_note_max, ps = e.ecole.echelle_note_passage;
   let CTX = {};
@@ -98,6 +143,7 @@ async function renderCollModule(e, M) {
   let items = st.payload, version = st.version; const q = ST.cq || "";
   const visibles = items.filter((x) => !x._del && (!cfg0.filtre || cfg0.filtre(x)));
   const rows = visibles.filter((it) => !q || JSON.stringify(it).toLowerCase().includes(q.toLowerCase()));
+  const LIM = (ST.lim && ST.lim[coll]) || 150;   /* Lot 21 : grandes listes affichées par tranches (l'impression et la recherche portent sur toute la liste) */
   const visCols = () => cfg.cols.filter((c) => !c[2] || visibles.some((it) => it[c[0]]));   // colonnes facultatives (ex. PRO) : affichées si renseignées
   const cell = (it, k) => k === "photo" ? (it.photo ? `<img src="${esc(it.photo)}" alt="" style="width:34px;height:34px;border-radius:50%;object-fit:cover">` : `<span class="mut">—</span>`) : cfg.money === k ? money(it[k], e) : coll === "notes" && k === "note" ? `<span class="${Number(it[k]) < ps ? "note-bad" : ""}">${esc(it[k] ?? "—")}</span>` : esc(it[k] ?? "—"), anyAct = P.update || P.delete || (P.print && coll === "finances");
   const lim = ST.cfg.tarifs.find((t) => t.cycles.length === 1 && t.cycles[0] === cy);
@@ -105,12 +151,17 @@ async function renderCollModule(e, M) {
       ${cfg0.toolbar && P.create ? cfg0.toolbar(e, cy, CTX) : ""}${IMPORT_SPEC[coll] && P.create ? `<button class="btn line" data-act="im-open">${ic("upload")} Importer (Excel / CSV)</button>` : ""}${coll === "personnel" ? `<a class="btn line" href="#/app/paie">${ic("coin")} Paie</a>` : ""}${coll === "finances" ? `<a class="btn line" href="#/app/frais">${ic("coin")} Frais par échéance</a>` : ""}${coll === "examens" ? `<a class="btn line" href="#/app/centres">${ic("school")} Centres et répartition</a>${e.cycles.some((c) => c.cycle === "PRO" && (c.est_actif || c.acces)) ? ` <a class="btn line" href="#/app/stages">${ic("briefcase")} Stages en entreprise</a>` : ""}` : ""}${P.print ? `<button class="btn ghost" data-act="cy-print">${ic("print")} Imprimer</button>` : ""}
       ${P.create ? `<button class="btn" data-act="cy-add">${ic("plus")} Ajouter</button>` : !P.update && !P.delete ? `<span class="pill essai">Lecture seule pour votre rôle</span>` : ""}</div>
     ${coll === "eleves" && lim && lim.max_eleves ? `<p class="mut sm">Quota du cycle : <b>${visibles.length} / ${lim.max_eleves}</b> élèves.</p>` : ""}
-    <div class="tw"><table class="t"><thead><tr>${visCols().map(([, l]) => `<th>${l}</th>`).join("")}${anyAct ? "<th></th>" : ""}</tr></thead><tbody>${rows.map((it) => `<tr>${visCols().map(([k]) => `<td>${cell(it, k)}</td>`).join("")}${anyAct ? `<td class="acts">${P.print && coll === "finances" && it.type === "recu" ? `<button class="ib" data-act="cy-recu" data-id="${it.id}" aria-label="Imprimer le reçu" title="Imprimer le reçu">${ic("file")}</button>` : ""}${coll === "eleves" && P.update ? `<button class="ib" data-act="el-photo" data-id="${it.id}" aria-label="Photo" title="Photo de l'élève">${ic("users")}</button>` : ""}${P.update ? `<button class="ib" data-act="cy-edit" data-id="${it.id}" aria-label="Modifier">${ic("edit")}</button>` : ""}${P.delete ? `<button class="ib" data-act="cy-del" data-id="${it.id}" aria-label="Supprimer">${ic("trash")}</button>` : ""}</td>` : ""}</tr>`).join("") || `<tr><td colspan="9" class="empty">Aucune donnée</td></tr>`}</tbody></table></div>
+    <div class="tw"><table class="t"><thead><tr>${visCols().map(([, l]) => `<th>${l}</th>`).join("")}${anyAct ? "<th></th>" : ""}</tr></thead><tbody>${rows.slice(0, LIM).map((it) => `<tr>${visCols().map(([k]) => `<td>${cell(it, k)}</td>`).join("")}${anyAct ? `<td class="acts">${P.print && coll === "finances" && it.type === "recu" ? `<button class="ib" data-act="cy-recu" data-id="${it.id}" aria-label="Imprimer le reçu" title="Imprimer le reçu">${ic("file")}</button>` : ""}${coll === "eleves" && P.update ? `<button class="ib" data-act="el-photo" data-id="${it.id}" aria-label="Photo" title="Photo de l'élève">${ic("users")}</button>` : ""}${P.update ? `<button class="ib" data-act="cy-edit" data-id="${it.id}" aria-label="Modifier">${ic("edit")}</button>` : ""}${P.delete ? `<button class="ib" data-act="cy-del" data-id="${it.id}" aria-label="Supprimer">${ic("trash")}</button>` : ""}</td>` : ""}</tr>`).join("") || `<tr><td colspan="9" class="empty">Aucune donnée</td></tr>`}</tbody></table></div>
     ${cfg0.aide ? `<p class="mut sm" style="margin-top:14px">${cfg0.aide}</p>` : ""}`;
   shellEcole(e, coll, M.lib, content);
   if (!visibles.length && !q) guideVide(coll, P, !!IMPORT_SPEC[coll]);
+  if (rows.length > LIM) { const tw = document.querySelector(".content .tw"); if (tw) tw.insertAdjacentHTML("afterend", `<div style="text-align:center;margin:12px 0"><p class="mut sm" style="margin:0 0 8px">${LIM} lignes affichées sur ${rows.length}. Utilisez la recherche pour trouver quelqu'un directement.</p><button class="btn line" data-act="cy-plus">Afficher ${Math.min(200, rows.length - LIM)} lignes de plus</button></div>`); }
+  ACT["cy-plus"] = () => { ST.lim = { ...(ST.lim || {}), [coll]: LIM + 200 }; route(); };
   const persist = async (next) => {
-    try { const avant = items; version = await API.dataSave(cy, coll, next, version); items = next; toast("Enregistré", "ok"); if (cfg0.apres) { try { await cfg0.apres(avant, next, e, cy); } catch (_) { /* notification facultative */ } } await route(); }
+    try { const avant = items; let fus = false;
+      try { version = await API.dataSave(cy, coll, next, version); }
+      catch (er0) { if (er0.code !== "CONFLIT_VERSION") throw er0; const r = await fusionSauver(cy, coll, items, next); if (!r) throw er0; version = r.version; next = r.payload; fus = true; }
+      items = next; toast(fus ? "Enregistré (fusionné avec les changements d'un collègue)" : "Enregistré", "ok"); if (cfg0.apres) { try { await cfg0.apres(avant, next, e, cy); } catch (_) { /* notification facultative */ } } await route(); }
     catch (er) {
       if (er.code === "CONFLIT_VERSION") { toast(errMsg(er), "bad"); return route(); }
       if (er.code === "APPROBATION_REQUISE" && coll === "finances") {      // règle des quatre yeux : demander l'accord d'une autre personne
@@ -121,11 +172,11 @@ async function renderCollModule(e, M) {
       toast(errMsg(er), "bad");
     }
   };
-  $("#cq").addEventListener("input", (ev) => { ST.cq = ev.target.value; clearTimeout(window.__cqt); window.__cqt = setTimeout(async () => { const pos = ev.target.selectionStart; await route(); const n = $("#cq"); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }, 250); });
-  ACT["cy-sel"] = (el) => { CY_SEL = el.dataset.k; ST.cq = ""; route(); };
+  $("#cq").addEventListener("input", (ev) => { ST.cq = ev.target.value; ST.lim = {}; clearTimeout(window.__cqt); window.__cqt = setTimeout(async () => { const pos = ev.target.selectionStart; await route(); const n = $("#cq"); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }, 250); });
+  ACT["cy-sel"] = (el) => { CY_SEL = el.dataset.k; ST.cq = ""; ST.lim = {}; route(); };
   ACT["cy-print"] = () => { const html = cfg0.printBody ? cfg0.printBody(rows, e, CTX) : `<table class="t"><thead><tr>${visCols().map(([, l]) => `<th>${l}</th>`).join("")}</tr></thead><tbody>${rows.map((it) => `<tr>${visCols().map(([k]) => `<td>${cell(it, k)}</td>`).join("")}</tr>`).join("")}</tbody></table>${coll === "notes" ? `<p class="sm">Barème : notes sur ${fmt(mx)} — moyenne de passage : ${fmt(ps)}.</p>` : ""}`; API.journaliserImpression(coll, `${M.lib} — ${CYC_LIB[cy]}`, cy).catch(() => {}); printSchool(e, `${esc(M.lib)} — ${esc(CYC_LIB[cy])}`, html, coll); };
   ACT["cy-recu"] = (el) => { const it = items.find((x) => x.id === el.dataset.id); if (!it) return; API.journaliserImpression(coll, `Reçu n° ${it.numero}`, cy).catch(() => {}); printRecu(e, it); };
-  const verif = (v, id) => { const m = cfg0.validate && cfg0.validate(v, visibles.filter((x) => x.id !== id), CTX, e); if (m) throw Object.assign(new Error(m), { code: "VALIDATION" }); };
+  const verif = (v, id) => { const m = cfg0.validate && cfg0.validate(v, visibles.filter((x) => x.id !== id), CTX, e, id ? items.find((x) => x.id === id) : null); if (m) throw Object.assign(new Error(m), { code: "VALIDATION" }); };
   CURC = { e, cy, coll, get items() { return items; }, get visibles() { return visibles; }, persist, CTX };
   ACT["cy-add"] = () => formModal({ title: "Ajouter — " + cfg.lib, fields: cfg.f(cy), submit: "Ajouter", onSubmit: async (v) => { verif(v, null); await persist([...items, { id: uid(), ...(cfg0.finaliser ? cfg0.finaliser(v, visibles) : v) }]); } });
   ACT["cy-edit"] = (el) => { const it = items.find((x) => x.id === el.dataset.id); formModal({ title: "Modifier — " + cfg.lib, fields: cfg.f(cy), values: it, onSubmit: async (v) => { verif(v, it.id); await persist(items.map((x) => (x.id === it.id ? { ...x, ...v } : x))); } }); };
