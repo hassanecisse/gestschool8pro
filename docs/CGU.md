@@ -3,7 +3,7 @@
 *Version 1.0 — en vigueur à compter du [date de publication]. Modèle rédigé pour GestSchool Pro ; à faire relire par un juriste avant publication (voir encadré final).*
 
 ## 1. Éditeur et définitions
-Le service **GestSchool Pro** (« le Service ») est édité par **[Nom ou raison sociale de l'éditeur]**, [forme juridique], immatriculé(e) sous le n° [RCCM/NIF], dont le siège est à [adresse], joignable à [e-mail de contact] (« l'Éditeur »).
+Le service **GestSchool Pro** (« le Service ») est édité par **ALASSANE CISSÉ**, [forme juridique], immatriculé(e) sous le n° [RCCM/NIF], dont le siège est à [adresse], joignable à superadmin0707@gmail.com (« l'Éditeur »).
 « L'École » désigne l'établissement qui souscrit au Service. « Utilisateur » désigne toute personne à qui l'École donne un compte (direction, comptabilité, enseignants, personnel). « Famille » désigne les parents ou élèves qui consultent le portail public de l'École.
 
 ## 2. Objet
@@ -47,15 +47,15 @@ Le logiciel, sa marque et sa documentation restent la propriété de l'Éditeur.
 ## 11. Suspension et résiliation
 - L'École peut ne pas renouveler son abonnement à tout moment.
 - L'Éditeur peut suspendre ou résilier l'accès en cas de manquement grave, après mise en demeure restée sans effet sous 15 jours, sauf urgence de sécurité.
-- Après la fin de l'abonnement, les données sont conservées [90 jours] pour permettre l'export, puis supprimées ou anonymisées, sauf obligation légale de conservation.
+- Après la fin de l'abonnement, les données sont conservées 90 jours pour permettre l'export, puis supprimées ou anonymisées, sauf obligation légale de conservation.
 
 ## 12. Modification des conditions
 L'Éditeur peut modifier les présentes conditions ; les Écoles sont informées par e-mail au moins 30 jours avant l'entrée en vigueur. La poursuite de l'usage vaut acceptation ; à défaut, l'École peut résilier.
 
 ## 13. Droit applicable et litiges
-Les présentes sont régies par le droit **[malien — à confirmer]**. Les parties recherchent d'abord une solution amiable ; à défaut, compétence est donnée aux tribunaux de **[ville]**.
+Les présentes sont régies par le droit **malien — à confirmer par le juriste**. Les parties recherchent d'abord une solution amiable ; à défaut, compétence est donnée aux tribunaux de **[ville]**.
 
 ## 14. Contact
-[E-mail de contact] — [téléphone]
+superadmin0707@gmail.com — +223 97 34 12 10 (WhatsApp)
 
 > **À faire avant publication** : compléter les champs entre crochets ; faire relire par un avocat ou juriste local (droit des contrats, protection des données, mentions obligatoires de l'éditeur) ; ajuster durées, plafond de responsabilité et juridiction.

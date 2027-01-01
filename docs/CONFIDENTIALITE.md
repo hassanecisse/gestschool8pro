@@ -3,7 +3,7 @@
 *Version 1.0 — [date]. Modèle à faire relire par un juriste avant publication.*
 
 ## 1. Qui est responsable de quoi ?
-- Pour les données saisies par une école (élèves, parents, personnel, notes, finances), **l'école est « responsable du traitement »** et GestSchool Pro (**[Nom de l'éditeur]**, [adresse], [e-mail]) agit comme **sous-traitant**.
+- Pour les données saisies par une école (élèves, parents, personnel, notes, finances), **l'école est « responsable du traitement »** et GestSchool Pro (**ALASSANE CISSÉ**, [adresse], superadmin0707@gmail.com) agit comme **sous-traitant**.
 - Pour les données de gestion du compte école (inscription, abonnement, facturation, sécurité), l'éditeur est responsable du traitement.
 
 ## 2. Données traitées
@@ -28,11 +28,11 @@ Fournir le Service et l'assistance (exécution du contrat) ; sécuriser les comp
 | Vercel | Hébergement du site | Journaux d'accès techniques |
 | Google (Gmail SMTP) | Envoi des e-mails | Adresse du destinataire, contenu du message |
 | FedaPay | Paiement de l'abonnement ; paiement des frais scolaires sur le compte de l'école | Montant, identité du payeur, référence |
-Certains prestataires sont situés hors du Mali (Union européenne, États-Unis) : les données peuvent donc être transférées à l'étranger avec les garanties contractuelles prévues par ces prestataires. **[À compléter : région d'hébergement Supabase choisie.]**
+Certains prestataires sont situés hors du Mali (Union européenne, États-Unis) : les données peuvent donc être transférées à l'étranger avec les garanties contractuelles prévues par ces prestataires. **Les données sont hébergées chez Supabase, région Irlande (Union européenne).**
 
 ## 6. Durées de conservation
-- Données d'une école : pendant l'abonnement, puis **[90 jours]** après son terme pour permettre l'export, puis suppression ou anonymisation.
-- Journaux de sécurité : **[12 mois]**. Tentatives du portail : quelques heures à quelques jours.
+- Données d'une école : pendant l'abonnement, puis **90 jours** après son terme pour permettre l'export, puis suppression ou anonymisation.
+- Journaux de sécurité : **12 mois**. Tentatives du portail : quelques heures à quelques jours.
 - Données comptables d'abonnement : durée légale de conservation.
 - Les archives d'année scolaire restent à la disposition de l'école, qui décide de leur durée.
 
@@ -40,7 +40,7 @@ Certains prestataires sont situés hors du Mali (Union européenne, États-Unis)
 Chiffrement des échanges (HTTPS) ; cloisonnement des écoles par règles d'accès en base ; droits par rôle ; vérification en deux étapes par code e-mail ; limitation des tentatives sur le portail ; clés de paiement des écoles chiffrées ; secrets stockés hors du code ; journalisation des actions sensibles ; contrôles automatisés de configuration. Aucun système n'étant infaillible, en cas de violation de données susceptible de porter atteinte aux personnes, l'éditeur préviendra les écoles concernées sans délai injustifié et collaborera à leur notification à l'autorité.
 
 ## 8. Droits des personnes
-Toute personne peut demander l'accès, la rectification, l'effacement ou l'opposition concernant ses données, dans les conditions de la loi. Pour les données scolaires, **adressez-vous d'abord à l'école** (responsable du traitement) ; l'éditeur l'aidera à répondre. Pour les données de compte et d'abonnement : [e-mail de contact]. Vous pouvez saisir l'autorité de protection des données de votre pays (au Mali : l'APDP, au titre de la loi n° 2013-015 du 21 mai 2013 relative à la protection des données à caractère personnel — **référence à faire vérifier**).
+Toute personne peut demander l'accès, la rectification, l'effacement ou l'opposition concernant ses données, dans les conditions de la loi. Pour les données scolaires, **adressez-vous d'abord à l'école** (responsable du traitement) ; l'éditeur l'aidera à répondre. Pour les données de compte et d'abonnement : superadmin0707@gmail.com. Vous pouvez saisir l'autorité de protection des données de votre pays (au Mali : l'APDP, au titre de la loi n° 2013-015 du 21 mai 2013 relative à la protection des données à caractère personnel — **référence à faire vérifier**).
 
 ## 9. Mineurs
 Les données d'élèves mineurs sont saisies par l'école, qui doit s'assurer d'avoir informé les parents ou tuteurs. Le portail n'est destiné qu'aux familles et aux élèves munis des identifiants remis par l'école. L'éditeur n'utilise pas ces données à d'autres fins que le Service.
@@ -51,6 +51,6 @@ Les données d'élèves mineurs sont saisies par l'école, qui doit s'assurer d'
 Le Service n'utilise pas de cookies publicitaires ni de traceurs tiers. Il utilise le stockage du navigateur pour la session de connexion, le thème clair/sombre, certaines préférences d'impression et le fonctionnement hors connexion de l'application installable.
 
 ## 11. Modifications et contact
-Cette politique peut évoluer ; les changements importants sont notifiés aux écoles. Contact : [e-mail de contact] — [adresse].
+Cette politique peut évoluer ; les changements importants sont notifiés aux écoles. Contact : superadmin0707@gmail.com — [adresse].
 
 > **À faire avant publication** : compléter les champs entre crochets ; vérifier les références légales, les durées et la région d'hébergement ; déclarer ou faire autoriser le traitement auprès de l'autorité nationale si la loi l'exige ; faire relire par un juriste.
