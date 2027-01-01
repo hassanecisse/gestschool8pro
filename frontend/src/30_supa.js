@@ -9,7 +9,13 @@ const Supa = (() => {
   const ok = ({ data, error }) => { if (error) throw conv(error); return data; };
   // Cache court : l'écran ne refait plus 6 à 8 appels réseau à chaque clic (la latence vers Supabase est élevée depuis l'Afrique de l'Ouest).
   const TTL_CFG = 60000, TTL_ETAT = 20000; let C_CFG = null, C_ETAT = null, C_PERM = null; const URLS = {}; const studioDe = async (tid) => { try { const r = await sb.from("tenants").select("studio").eq("id", tid).maybeSingle(); return r && r.data && r.data.studio && typeof r.data.studio === "object" ? r.data.studio : null; } catch (_) { return null; } };
-  const purge = () => { C_ETAT = null; C_PERM = null; };
+  /* Lot 21 : cache court des collections (cycle_data) + une seule requête pour plusieurs lectures simultanées.
+     Vidé à chaque écriture, changement d'école/de session ou appel de fonction serveur ; jamais écrit sur le disque. */
+  const TTL_DATA = 30000; const DC = new Map(), DP = new Map(); let GEN = 0;
+  const dcKey = (cy, co) => (SUPPORT_TID || cache.tid || "-") + "|" + cy + "|" + co;
+  const cl = (v) => (typeof structuredClone === "function" ? structuredClone(v) : JSON.parse(JSON.stringify(v)));
+  const purgeData = () => { DC.clear(); DP.clear(); GEN++; };
+  const purge = () => { C_ETAT = null; C_PERM = null; DC.clear(); DP.clear(); GEN++; };
   const LECTURE = /^(get_|mes_|mon_|etat_|is_|info_|reglages_|support_etat|support_permissions|previsualiser|portail_consulter)/;
   const rpc = async (n, a) => { if (!LECTURE.test(n)) purge(); return ok(await sb.rpc(n, a || {})); };
   let SUPPORT_TID = null; try { SUPPORT_TID = sessionStorage.getItem("gs_support") || null; } catch (_) {}
@@ -87,8 +93,22 @@ const Supa = (() => {
       if (e.super_admin) { e.niveau = (await rpc("is_super_admin", { p_min: "OWNER" })) ? "OWNER" : "SUPPORT"; } return e;
     },
     async permissions(role) { return ok(await sb.from("role_permissions").select("*").eq("role", role)); },
-    async dataGet(cycle, coll) { const d = ok(await sb.from("cycle_data").select("payload,version").eq("cycle", cycle).eq("collection", coll).maybeSingle()); return d ? { payload: d.payload, version: d.version } : { payload: [], version: 0 }; },
+    async dataGet(cycle, coll) {
+      const k = dcKey(cycle, coll), h = DC.get(k);
+      if (h && Date.now() - h.t < TTL_DATA) return cl(h.v);
+      let p = DP.get(k);
+      if (!p) {
+        const g = GEN;   // si une écriture a eu lieu pendant la requête, la réponse peut être périmée : on la rend mais on ne la garde pas
+        p = (async () => { const d = ok(await sb.from("cycle_data").select("payload,version").eq("cycle", cycle).eq("collection", coll).maybeSingle()); const v = d ? { payload: d.payload, version: d.version } : { payload: [], version: 0 }; if (g === GEN && DC.size < 400) DC.set(k, { t: Date.now(), v: cl(v) }); return v; })();
+        DP.set(k, p); const fin = () => { if (DP.get(k) === p) DP.delete(k); }; p.then(fin, fin);
+      }
+      return cl(await p);
+    },
     async dataSave(cycle, coll, payload, version) {
+      purgeData();
+      try { return await api.dataSaveBrut(cycle, coll, payload, version); } finally { purgeData(); }
+    },
+    async dataSaveBrut(cycle, coll, payload, version) {
       if (!version) { const r = ok(await sb.from("cycle_data").insert({ tenant_id: cache.tid, cycle, collection: coll, payload }).select("version").single()); return r.version; }
       const r = ok(await sb.from("cycle_data").update({ payload }).eq("tenant_id", cache.tid).eq("cycle", cycle).eq("collection", coll).eq("version", version).select("version"));
       if (!r.length) throw E("CONFLIT_VERSION"); return r[0].version;
@@ -185,7 +205,7 @@ const Supa = (() => {
     async otpVerifier(code, appareil) { return fn("auth-otp", { action: "verifier", code, appareil, appareil_libelle: navigator.userAgent.slice(0, 120) }); },
     async otpSante() { return fn("auth-otp", { action: "sante" }); },
     async adm_ouvrirEcole(tid) { const r = await rpc("admin_ouvrir_ecole", { p_tenant: tid, p_motif: null }); SUPPORT_TID = tid; try { sessionStorage.setItem("gs_support", tid); } catch (_) {} return r; },
-    async adm_quitterEcole() { SUPPORT_TID = null; cache.tid = null; try { sessionStorage.removeItem("gs_support"); } catch (_) {} },
+    async adm_quitterEcole() { purgeData(); SUPPORT_TID = null; cache.tid = null; try { sessionStorage.removeItem("gs_support"); } catch (_) {} },
     async adm_settings() { return ok(await sb.from("saas_settings").select("*").single()); },
     async adm_setSettings(p) { ok(await sb.from("saas_settings").update({ ...p, updated_at: new Date().toISOString() }).eq("id", 1)); },
     async adm_setTarif(code, p) { const q = { ...p }; ok(await sb.from("tarifs_cycles").update(q).eq("code", code)); },

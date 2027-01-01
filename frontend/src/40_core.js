@@ -109,7 +109,7 @@ ACT["dev-reset"] = () => confirmBox("Réinitialiser toute la simulation (écoles
 const ROUTES = [];                                   // [{re, fn, zone}]
 const addRoute = (zone, re, fn) => ROUTES.push({ zone, re, fn });
 let routing = 0;
-async function route() {
+async function routeCore() {
   const my = ++routing; $$(".scrim").forEach((x) => x.remove());
   const path = (location.hash.replace(/^#/, "") || "/").split("?")[0];
   try {
@@ -129,6 +129,20 @@ async function route() {
     window.scrollTo(0, 0);
   } catch (err) { console.error(err); if (my === routing) app().innerHTML = `<div class="auth"><div class="card box"><h3>Erreur</h3><p>${esc(errMsg(err))}</p><a class="btn" href="#/">Retour à l'accueil</a></div></div>`; }
   renderDev();
+}
+
+/* Lot 21 : fine barre dorée en haut de l'écran quand un chargement dépasse ~0,15 s (l'ancien écran reste affiché, rien ne se vide) */
+let __ld = 0;
+const barreOn = () => { if (!document.getElementById("gsbar")) { const b = document.createElement("div"); b.id = "gsbar"; b.setAttribute("role", "progressbar"); b.setAttribute("aria-label", "Chargement"); document.body.appendChild(b); } };
+const barreOff = () => { if (__ld <= 0) { const b = document.getElementById("gsbar"); if (b) b.remove(); } };
+function prechargerDonnees() {   // chauffe le cache pendant que l'utilisateur lit l'accueil (mode serveur uniquement)
+  try { if (API.mode !== "supabase" || !ST.etat || !ST.etat.ecole || !ST.etat.profil) return; const c = (ST.etat.cycles || []).find((x) => x.est_actif && x.acces); if (!c) return;
+    const go = () => ["eleves", "classes"].forEach((n) => API.dataGet(c.cycle, n).catch(() => {})); (window.requestIdleCallback || ((f) => setTimeout(f, 800)))(go); } catch (_) { /* facultatif */ }
+}
+async function route() {
+  __ld++; const t = setTimeout(barreOn, 150);
+  try { await routeCore(); if (/^#\/app\/?$/.test(location.hash || "#/app")) prechargerDonnees(); }
+  finally { clearTimeout(t); __ld--; barreOff(); }
 }
 
 const LIEN_AUTH = (() => { const h = location.hash || ""; const t = /[#&]type=(recovery|invite|signup)/.exec(h); const err = /[#&]error(_code)?=/.test(h) && /otp_expired|access_denied|expired/i.test(h); return { definir: !!t && /recovery|invite/.test(t[1]), expire: err }; })();   // lien reçu par e-mail (invitation / réinitialisation)

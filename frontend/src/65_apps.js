@@ -36,7 +36,7 @@ addRoute("app", /^\/app$/, async (m, e) => {
     <div class="apps">${tiles.map(({ a, mods }) => `<a class="tile" href="#/app/a/${a.id}" title="${esc(a.desc)}"><span class="ti">${ic(a.ic, 30)}</span><h3>${esc(a.lib)}</h3></a>`).join("")}</div>
     ${tiles.length ? "" : `<div class="card empty">Votre rôle n'a accès à aucune application. Contactez le directeur de l'école.</div>`}
     <p class="hfoot">${esc(e.ecole.nom_ecole)} — cycles actifs : ${esc(cyc || "aucun")}</p>`);
-  rechercheGlobale(e);
+  rechercheGlobale(e); exempleCarte(e);
 });
 
 /* ---------- Recherche globale de l'accueil (Lot 7) : élèves, enseignants, personnel, classes, matières, stages ---------- */
@@ -106,6 +106,7 @@ async function renderCollModule(e, M) {
     <div class="tw"><table class="t"><thead><tr>${visCols().map(([, l]) => `<th>${l}</th>`).join("")}${anyAct ? "<th></th>" : ""}</tr></thead><tbody>${rows.map((it) => `<tr>${visCols().map(([k]) => `<td>${cell(it, k)}</td>`).join("")}${anyAct ? `<td class="acts">${P.print && coll === "finances" && it.type === "recu" ? `<button class="ib" data-act="cy-recu" data-id="${it.id}" aria-label="Imprimer le reçu" title="Imprimer le reçu">${ic("file")}</button>` : ""}${coll === "eleves" && P.update ? `<button class="ib" data-act="el-photo" data-id="${it.id}" aria-label="Photo" title="Photo de l'élève">${ic("users")}</button>` : ""}${P.update ? `<button class="ib" data-act="cy-edit" data-id="${it.id}" aria-label="Modifier">${ic("edit")}</button>` : ""}${P.delete ? `<button class="ib" data-act="cy-del" data-id="${it.id}" aria-label="Supprimer">${ic("trash")}</button>` : ""}</td>` : ""}</tr>`).join("") || `<tr><td colspan="9" class="empty">Aucune donnée</td></tr>`}</tbody></table></div>
     ${cfg0.aide ? `<p class="mut sm" style="margin-top:14px">${cfg0.aide}</p>` : ""}`;
   shellEcole(e, coll, M.lib, content);
+  if (!visibles.length && !q) guideVide(coll, P, !!IMPORT_SPEC[coll]);
   const persist = async (next) => {
     try { const avant = items; version = await API.dataSave(cy, coll, next, version); items = next; toast("Enregistré", "ok"); if (cfg0.apres) { try { await cfg0.apres(avant, next, e, cy); } catch (_) { /* notification facultative */ } } await route(); }
     catch (er) {

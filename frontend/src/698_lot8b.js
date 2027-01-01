@@ -78,7 +78,7 @@ addRoute("pub", /^\/preinscription\/([\w-]+)$/, async (m, e) => {
 let PORT = null;
 function situationFin(nom, fin, remises, today) {
   const cfg = fin.find((x) => x.kind === "frais_classe"), ech = cfg ? cfg.echeances : [], brut = ech.reduce((a, y) => a + nz(y.montant), 0), rm = remiseDe(nom, brut, remises), rep = reportDe(nom, fin),
-    recus = fin.filter((x) => !x.kind && x.type === "recu" && !x.annule && String(x.statut || "").toUpperCase() !== "ANNULE"), paye = recus.reduce((a, r) => a + nz(r.montant), 0), net = Math.max(0, brut - rm.total + rep.solde - rep.avoir);
+    recus = fin.filter((x) => !x.kind && x.type === "recu" && !x.annule && String(x.statut || "").toUpperCase() !== "ANNULE"), paye = Math.max(0, recus.reduce((a, r) => a + nz(r.montant), 0) - rep.paye), net = Math.max(0, brut - rm.total + rep.solde - rep.avoir);
   return { brut, rm, rep, net, paye, reste: Math.max(0, net - paye), ech, recus, configure: !!cfg };
 }
 /* ---------- Lot 13 : accès parent — matricule mémorisé, mot de passe créé par le parent, QR de la carte ---------- */
@@ -164,7 +164,7 @@ async function chargerTout(e) {
 function sitEleve(x, fin, remises, today) {
   const cfg = fin.find((k) => k.kind === "frais_classe" && nm(k.classe) === nm(x.classe)), ech = cfg ? cfg.echeances : [], brut = ech.reduce((a, y) => a + nz(y.montant), 0), rm = remiseDe(x.nom, brut, remises), rep = reportDe(x.nom, fin), f = brut ? (brut - rm.total) / brut : 1;
   const net = Math.max(0, brut - rm.total + rep.solde - rep.avoir), du = Math.max(0, Math.round(ech.filter((y) => y.date <= today).reduce((a, y) => a + nz(y.montant), 0) * f) + rep.solde - rep.avoir);
-  const paye = fin.filter((r) => !r.kind && r.type === "recu" && !r.annule && String(r.statut || "").toUpperCase() !== "ANNULE" && nm(r.eleve) === nm(x.nom)).reduce((a, r) => a + nz(r.montant), 0);
+  const paye = Math.max(0, fin.filter((r) => !r.kind && r.type === "recu" && !r.annule && String(r.statut || "").toUpperCase() !== "ANNULE" && nm(r.eleve) === nm(x.nom)).reduce((a, r) => a + nz(r.montant), 0) - rep.paye);
   return { configure: !!cfg, brut, net, paye, reste: Math.max(0, net - paye), retard: Math.max(0, du - paye), du };
 }
 function analyser(e, cy, d) {

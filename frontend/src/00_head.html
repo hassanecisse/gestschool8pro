@@ -301,6 +301,8 @@ html[data-theme=dark] .appsbtn{background:#16161a}
 /* Lot 20 : en-tête et contenus adaptés aux écrans étroits (aucune règle existante retirée) */
 @media(max-width:940px){.topbar{flex-wrap:wrap;row-gap:6px}.topbar h2{order:10;flex:1 1 100%;font-size:19px;overflow:visible;text-overflow:clip;white-space:normal;overflow-wrap:anywhere}.topbar .sp{flex:1}.topbar .hide-sm{display:none}}
 @media(max-width:760px){.content table.t{display:block;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}.content .card{min-width:0;max-width:100%}.content form{min-width:0}.content img{max-width:100%;height:auto}}
+/* Lot 21 : barre de chargement */
+#gsbar{position:fixed;top:0;left:0;right:0;height:3px;z-index:99999;pointer-events:none;background:linear-gradient(90deg,transparent,#d4a72c,#f3d36b,transparent) no-repeat;background-size:40% 100%;animation:gsbar 1.1s linear infinite}@keyframes gsbar{from{background-position:-45% 0}to{background-position:145% 0}}@media(prefers-reduced-motion:reduce){#gsbar{animation:none;background-size:100% 100%}}
 </style>
 <style id="lot8css">
 .as-log{max-height:300px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:8px;min-height:60px}.as-q{margin:8px 0 2px;font-weight:700;color:var(--mut)}.as-r{padding:8px 10px;border-radius:10px;background:rgba(201,162,39,.12)}.alr{display:flex;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);text-decoration:none;color:inherit}.alr:hover{color:var(--g)}

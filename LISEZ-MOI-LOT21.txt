@@ -1,0 +1,15 @@
+LOT 21 — Vitesse, données d'exemple, guides, correction du report financier
+
+1) Vitesse (frontend uniquement, aucun SQL)
+   - Cache de lecture des données (30 s max), une seule requête quand plusieurs lectures identiques arrivent ensemble,
+     cache vidé à chaque enregistrement / appel serveur / changement d'école. Jamais écrit sur le disque.
+   - Barre de chargement dorée (après 0,15 s) ; l'ancien écran reste affiché pendant le chargement.
+   - Préchargement discret des élèves et des classes à l'accueil.
+   - Le contrôle de version (CONFLIT_VERSION) est inchangé : une modification sur des données périmées est toujours refusée.
+2) Données d'exemple : bouton sur l'accueil d'une école vide (Directeur). Tout est marqué _demo ; « Supprimer » ne retire que cela.
+   Aucune donnée financière ni comptable n'est créée.
+3) Guides : chaque module vide explique par où commencer, avec boutons Ajouter / Importer.
+4) Correction (détectée par le test sur 3 années) : au passage de classe, les paiements de l'année précédente étaient comptés
+   une seconde fois l'année suivante (faux « avoirs », soldes sous-évalués). Le report mémorise maintenant le total déjà compté (paye_ante).
+   Les anciens reports (sans ce champ) se lisent comme avant.
+5) Tests : tests/lot21/ (cache avec latence simulée, école sur 3 ans, données d'exemple, comptage des lectures).

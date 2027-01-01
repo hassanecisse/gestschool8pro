@@ -37,7 +37,7 @@ function remiseDe(nomEleve, brut, remises) {
 /* Report financier N-1 : arriéré (solde antérieur) et trop-perçu (avoir), stockés dans « finances » (kind: report) */
 function reportDe(nomEleve, fin) {
   const L = (fin || []).filter((x) => x.kind === "report" && !x._del && nm(x.eleve) === nm(nomEleve));
-  return { solde: L.reduce((a, x) => a + nz(x.solde), 0), avoir: L.reduce((a, x) => a + nz(x.avoir), 0), L };
+  return { solde: L.reduce((a, x) => a + nz(x.solde), 0), avoir: L.reduce((a, x) => a + nz(x.avoir), 0), paye: L.reduce((a, x) => a + nz(x.paye_ante), 0), L };   /* Lot 21 : paye = encaissements déjà comptés dans le report (évite de les compter deux fois l'année suivante) */
 }
 
 Object.assign(COLL, {
@@ -67,7 +67,7 @@ const CTXF = async () => { const C = CURC; const [fin, D] = [await API.dataGet(C
 async function netEleves(cy) {
   const fin = (await API.dataGet(cy, "finances").catch(() => ({ payload: [] }))).payload.filter((x) => !x._del), D = await chargerCtx(cy, ["eleves", "remises"]);
   const cfg = fin.filter((x) => x.kind === "frais_classe"), recus = fin.filter((x) => !x.kind && x.type === "recu" && !x.annule && String(x.statut || "").toUpperCase() !== "ANNULE" && x.eleve);
-  return D.eleves.map((x) => { const c = cfg.find((k) => nm(k.classe) === nm(x.classe)), brut = c ? c.echeances.reduce((a, y) => a + nz(y.montant), 0) : 0, rm = remiseDe(x.nom, brut, D.remises), rep = reportDe(x.nom, fin), net = Math.max(0, brut - rm.total + rep.solde - rep.avoir), paye = recus.filter((r) => nm(r.eleve) === nm(x.nom)).reduce((a, r) => a + nz(r.montant), 0);
+  return D.eleves.map((x) => { const c = cfg.find((k) => nm(k.classe) === nm(x.classe)), brut = c ? c.echeances.reduce((a, y) => a + nz(y.montant), 0) : 0, rm = remiseDe(x.nom, brut, D.remises), rep = reportDe(x.nom, fin), net = Math.max(0, brut - rm.total + rep.solde - rep.avoir), paye = Math.max(0, recus.filter((r) => nm(r.eleve) === nm(x.nom)).reduce((a, r) => a + nz(r.montant), 0) - rep.paye);
     return { x, brut, rm, rep, net, paye, reste: Math.max(0, net - paye) }; });
 }
 ACT["rm-net"] = async () => { const C = CURC, e = C.e, L = await netEleves(C.cy);
@@ -176,8 +176,8 @@ pageP("passage", "passage", "passage", "Passage en classe supérieure", async ({
         const reports = [], hist = [], today = aujourdhui();
         const next = es.payload.map((x) => { const l = lignes.find((y) => y.x.id === x.id); if (!l) return x;
           // report financier : situation de l'année qui se termine
-          const c = cfgF.find((k) => nm(k.classe) === nm(x.classe)), brut = c ? c.echeances.reduce((a, y) => a + nz(y.montant), 0) : 0, rm = remiseDe(x.nom, brut, remises), r0 = reportDe(x.nom, fin0), net = brut - rm.total + r0.solde - r0.avoir, paye = recus.filter((r) => nm(r.eleve) === nm(x.nom)).reduce((a, r) => a + nz(r.montant), 0), diff = net - paye;
-          if (c && diff !== 0) reports.push({ id: uid(), kind: "report", eleve: x.nom, solde: diff > 0 ? diff : 0, avoir: diff < 0 ? -diff : 0, annee_source: PAS.annee, date: today, libelle: diff > 0 ? "Solde antérieur N-1" : "Avoir (trop-perçu N-1)" });
+          const c = cfgF.find((k) => nm(k.classe) === nm(x.classe)), brut = c ? c.echeances.reduce((a, y) => a + nz(y.montant), 0) : 0, rm = remiseDe(x.nom, brut, remises), r0 = reportDe(x.nom, fin0), net = brut - rm.total + r0.solde - r0.avoir, payeTot = recus.filter((r) => nm(r.eleve) === nm(x.nom)).reduce((a, r) => a + nz(r.montant), 0), paye = Math.max(0, payeTot - r0.paye), diff = net - paye;
+          if (c && (diff !== 0 || r0.L.length || payeTot > 0)) reports.push({ id: uid(), kind: "report", eleve: x.nom, solde: diff > 0 ? diff : 0, avoir: diff < 0 ? -diff : 0, paye_ante: payeTot, annee_source: PAS.annee, date: today, libelle: diff > 0 ? "Solde antérieur N-1" : diff < 0 ? "Avoir (trop-perçu N-1)" : "Report soldé" });
           const histo = [...(x.historique || []), { annee: v.annee === PAS.annee ? "précédente" : PAS.annee, classe: x.classe, moyenne: l.m === null ? null : Math.round(l.m * 100) / 100, decision: l.dec }];
           hist.push({ id: uid(), date: today, eleve: x.nom, classe: vers || x.classe, type: l.dec === "Admis" ? "Réinscription" : "Réinscription (redoublement)", annee: v.annee, statut: "Validée" });
           if (l.dec === "Admis") return vers ? { ...x, classe: vers, historique: histo } : { ...x, archive: true, historique: histo };

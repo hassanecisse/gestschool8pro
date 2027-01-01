@@ -301,6 +301,8 @@ html[data-theme=dark] .appsbtn{background:#16161a}
 /* Lot 20 : en-tête et contenus adaptés aux écrans étroits (aucune règle existante retirée) */
 @media(max-width:940px){.topbar{flex-wrap:wrap;row-gap:6px}.topbar h2{order:10;flex:1 1 100%;font-size:19px;overflow:visible;text-overflow:clip;white-space:normal;overflow-wrap:anywhere}.topbar .sp{flex:1}.topbar .hide-sm{display:none}}
 @media(max-width:760px){.content table.t{display:block;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}.content .card{min-width:0;max-width:100%}.content form{min-width:0}.content img{max-width:100%;height:auto}}
+/* Lot 21 : barre de chargement */
+#gsbar{position:fixed;top:0;left:0;right:0;height:3px;z-index:99999;pointer-events:none;background:linear-gradient(90deg,transparent,#d4a72c,#f3d36b,transparent) no-repeat;background-size:40% 100%;animation:gsbar 1.1s linear infinite}@keyframes gsbar{from{background-position:-45% 0}to{background-position:145% 0}}@media(prefers-reduced-motion:reduce){#gsbar{animation:none;background-size:100% 100%}}
 </style>
 <style id="lot8css">
 .as-log{max-height:300px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:8px;min-height:60px}.as-q{margin:8px 0 2px;font-weight:700;color:var(--mut)}.as-r{padding:8px 10px;border-radius:10px;background:rgba(201,162,39,.12)}.alr{display:flex;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);text-decoration:none;color:inherit}.alr:hover{color:var(--g)}
@@ -1554,7 +1556,13 @@ const Supa = (() => {
   const ok = ({ data, error }) => { if (error) throw conv(error); return data; };
   // Cache court : l'écran ne refait plus 6 à 8 appels réseau à chaque clic (la latence vers Supabase est élevée depuis l'Afrique de l'Ouest).
   const TTL_CFG = 60000, TTL_ETAT = 20000; let C_CFG = null, C_ETAT = null, C_PERM = null; const URLS = {}; const studioDe = async (tid) => { try { const r = await sb.from("tenants").select("studio").eq("id", tid).maybeSingle(); return r && r.data && r.data.studio && typeof r.data.studio === "object" ? r.data.studio : null; } catch (_) { return null; } };
-  const purge = () => { C_ETAT = null; C_PERM = null; };
+  /* Lot 21 : cache court des collections (cycle_data) + une seule requête pour plusieurs lectures simultanées.
+     Vidé à chaque écriture, changement d'école/de session ou appel de fonction serveur ; jamais écrit sur le disque. */
+  const TTL_DATA = 30000; const DC = new Map(), DP = new Map(); let GEN = 0;
+  const dcKey = (cy, co) => (SUPPORT_TID || cache.tid || "-") + "|" + cy + "|" + co;
+  const cl = (v) => (typeof structuredClone === "function" ? structuredClone(v) : JSON.parse(JSON.stringify(v)));
+  const purgeData = () => { DC.clear(); DP.clear(); GEN++; };
+  const purge = () => { C_ETAT = null; C_PERM = null; DC.clear(); DP.clear(); GEN++; };
   const LECTURE = /^(get_|mes_|mon_|etat_|is_|info_|reglages_|support_etat|support_permissions|previsualiser|portail_consulter)/;
   const rpc = async (n, a) => { if (!LECTURE.test(n)) purge(); return ok(await sb.rpc(n, a || {})); };
   let SUPPORT_TID = null; try { SUPPORT_TID = sessionStorage.getItem("gs_support") || null; } catch (_) {}
@@ -1632,8 +1640,22 @@ const Supa = (() => {
       if (e.super_admin) { e.niveau = (await rpc("is_super_admin", { p_min: "OWNER" })) ? "OWNER" : "SUPPORT"; } return e;
     },
     async permissions(role) { return ok(await sb.from("role_permissions").select("*").eq("role", role)); },
-    async dataGet(cycle, coll) { const d = ok(await sb.from("cycle_data").select("payload,version").eq("cycle", cycle).eq("collection", coll).maybeSingle()); return d ? { payload: d.payload, version: d.version } : { payload: [], version: 0 }; },
+    async dataGet(cycle, coll) {
+      const k = dcKey(cycle, coll), h = DC.get(k);
+      if (h && Date.now() - h.t < TTL_DATA) return cl(h.v);
+      let p = DP.get(k);
+      if (!p) {
+        const g = GEN;   // si une écriture a eu lieu pendant la requête, la réponse peut être périmée : on la rend mais on ne la garde pas
+        p = (async () => { const d = ok(await sb.from("cycle_data").select("payload,version").eq("cycle", cycle).eq("collection", coll).maybeSingle()); const v = d ? { payload: d.payload, version: d.version } : { payload: [], version: 0 }; if (g === GEN && DC.size < 400) DC.set(k, { t: Date.now(), v: cl(v) }); return v; })();
+        DP.set(k, p); const fin = () => { if (DP.get(k) === p) DP.delete(k); }; p.then(fin, fin);
+      }
+      return cl(await p);
+    },
     async dataSave(cycle, coll, payload, version) {
+      purgeData();
+      try { return await api.dataSaveBrut(cycle, coll, payload, version); } finally { purgeData(); }
+    },
+    async dataSaveBrut(cycle, coll, payload, version) {
       if (!version) { const r = ok(await sb.from("cycle_data").insert({ tenant_id: cache.tid, cycle, collection: coll, payload }).select("version").single()); return r.version; }
       const r = ok(await sb.from("cycle_data").update({ payload }).eq("tenant_id", cache.tid).eq("cycle", cycle).eq("collection", coll).eq("version", version).select("version"));
       if (!r.length) throw E("CONFLIT_VERSION"); return r[0].version;
@@ -1730,7 +1752,7 @@ const Supa = (() => {
     async otpVerifier(code, appareil) { return fn("auth-otp", { action: "verifier", code, appareil, appareil_libelle: navigator.userAgent.slice(0, 120) }); },
     async otpSante() { return fn("auth-otp", { action: "sante" }); },
     async adm_ouvrirEcole(tid) { const r = await rpc("admin_ouvrir_ecole", { p_tenant: tid, p_motif: null }); SUPPORT_TID = tid; try { sessionStorage.setItem("gs_support", tid); } catch (_) {} return r; },
-    async adm_quitterEcole() { SUPPORT_TID = null; cache.tid = null; try { sessionStorage.removeItem("gs_support"); } catch (_) {} },
+    async adm_quitterEcole() { purgeData(); SUPPORT_TID = null; cache.tid = null; try { sessionStorage.removeItem("gs_support"); } catch (_) {} },
     async adm_settings() { return ok(await sb.from("saas_settings").select("*").single()); },
     async adm_setSettings(p) { ok(await sb.from("saas_settings").update({ ...p, updated_at: new Date().toISOString() }).eq("id", 1)); },
     async adm_setTarif(code, p) { const q = { ...p }; ok(await sb.from("tarifs_cycles").update(q).eq("code", code)); },
@@ -1871,7 +1893,7 @@ ACT["dev-reset"] = () => confirmBox("Réinitialiser toute la simulation (écoles
 const ROUTES = [];                                   // [{re, fn, zone}]
 const addRoute = (zone, re, fn) => ROUTES.push({ zone, re, fn });
 let routing = 0;
-async function route() {
+async function routeCore() {
   const my = ++routing; $$(".scrim").forEach((x) => x.remove());
   const path = (location.hash.replace(/^#/, "") || "/").split("?")[0];
   try {
@@ -1891,6 +1913,20 @@ async function route() {
     window.scrollTo(0, 0);
   } catch (err) { console.error(err); if (my === routing) app().innerHTML = `<div class="auth"><div class="card box"><h3>Erreur</h3><p>${esc(errMsg(err))}</p><a class="btn" href="#/">Retour à l'accueil</a></div></div>`; }
   renderDev();
+}
+
+/* Lot 21 : fine barre dorée en haut de l'écran quand un chargement dépasse ~0,15 s (l'ancien écran reste affiché, rien ne se vide) */
+let __ld = 0;
+const barreOn = () => { if (!document.getElementById("gsbar")) { const b = document.createElement("div"); b.id = "gsbar"; b.setAttribute("role", "progressbar"); b.setAttribute("aria-label", "Chargement"); document.body.appendChild(b); } };
+const barreOff = () => { if (__ld <= 0) { const b = document.getElementById("gsbar"); if (b) b.remove(); } };
+function prechargerDonnees() {   // chauffe le cache pendant que l'utilisateur lit l'accueil (mode serveur uniquement)
+  try { if (API.mode !== "supabase" || !ST.etat || !ST.etat.ecole || !ST.etat.profil) return; const c = (ST.etat.cycles || []).find((x) => x.est_actif && x.acces); if (!c) return;
+    const go = () => ["eleves", "classes"].forEach((n) => API.dataGet(c.cycle, n).catch(() => {})); (window.requestIdleCallback || ((f) => setTimeout(f, 800)))(go); } catch (_) { /* facultatif */ }
+}
+async function route() {
+  __ld++; const t = setTimeout(barreOn, 150);
+  try { await routeCore(); if (/^#\/app\/?$/.test(location.hash || "#/app")) prechargerDonnees(); }
+  finally { clearTimeout(t); __ld--; barreOff(); }
 }
 
 const LIEN_AUTH = (() => { const h = location.hash || ""; const t = /[#&]type=(recovery|invite|signup)/.exec(h); const err = /[#&]error(_code)?=/.test(h) && /otp_expired|access_denied|expired/i.test(h); return { definir: !!t && /recovery|invite/.test(t[1]), expire: err }; })();   // lien reçu par e-mail (invitation / réinitialisation)
@@ -2223,7 +2259,7 @@ addRoute("app", /^\/app$/, async (m, e) => {
     <div class="apps">${tiles.map(({ a, mods }) => `<a class="tile" href="#/app/a/${a.id}" title="${esc(a.desc)}"><span class="ti">${ic(a.ic, 30)}</span><h3>${esc(a.lib)}</h3></a>`).join("")}</div>
     ${tiles.length ? "" : `<div class="card empty">Votre rôle n'a accès à aucune application. Contactez le directeur de l'école.</div>`}
     <p class="hfoot">${esc(e.ecole.nom_ecole)} — cycles actifs : ${esc(cyc || "aucun")}</p>`);
-  rechercheGlobale(e);
+  rechercheGlobale(e); exempleCarte(e);
 });
 
 /* ---------- Recherche globale de l'accueil (Lot 7) : élèves, enseignants, personnel, classes, matières, stages ---------- */
@@ -2293,6 +2329,7 @@ async function renderCollModule(e, M) {
     <div class="tw"><table class="t"><thead><tr>${visCols().map(([, l]) => `<th>${l}</th>`).join("")}${anyAct ? "<th></th>" : ""}</tr></thead><tbody>${rows.map((it) => `<tr>${visCols().map(([k]) => `<td>${cell(it, k)}</td>`).join("")}${anyAct ? `<td class="acts">${P.print && coll === "finances" && it.type === "recu" ? `<button class="ib" data-act="cy-recu" data-id="${it.id}" aria-label="Imprimer le reçu" title="Imprimer le reçu">${ic("file")}</button>` : ""}${coll === "eleves" && P.update ? `<button class="ib" data-act="el-photo" data-id="${it.id}" aria-label="Photo" title="Photo de l'élève">${ic("users")}</button>` : ""}${P.update ? `<button class="ib" data-act="cy-edit" data-id="${it.id}" aria-label="Modifier">${ic("edit")}</button>` : ""}${P.delete ? `<button class="ib" data-act="cy-del" data-id="${it.id}" aria-label="Supprimer">${ic("trash")}</button>` : ""}</td>` : ""}</tr>`).join("") || `<tr><td colspan="9" class="empty">Aucune donnée</td></tr>`}</tbody></table></div>
     ${cfg0.aide ? `<p class="mut sm" style="margin-top:14px">${cfg0.aide}</p>` : ""}`;
   shellEcole(e, coll, M.lib, content);
+  if (!visibles.length && !q) guideVide(coll, P, !!IMPORT_SPEC[coll]);
   const persist = async (next) => {
     try { const avant = items; version = await API.dataSave(cy, coll, next, version); items = next; toast("Enregistré", "ok"); if (cfg0.apres) { try { await cfg0.apres(avant, next, e, cy); } catch (_) { /* notification facultative */ } } await route(); }
     catch (er) {
@@ -3244,7 +3281,7 @@ addRoute("app", /^\/app\/frais$/, async (m, e) => {
   const st = await API.dataGet(cy, "finances"), items = st.payload; const D = await chargerCtx(cy, ["eleves", "classes", "remises"]);
   const cfg = items.filter((x) => x.kind === "frais_classe" && !x._del), recus = items.filter((x) => !x.kind && !x._del && x.type === "recu" && !x.annule && String(x.statut || "").toUpperCase() !== "ANNULE" && x.eleve);
   const today = aujourdhui(), cl = noms(D.classes);
-  const sit = (x) => { const c = cfg.find((k) => nm(k.classe) === nm(x.classe)), ech = c ? c.echeances : [], brut = ech.reduce((a, y) => a + Number(y.montant || 0), 0), rm = remiseDe(x.nom, brut, D.remises), rep = reportDe(x.nom, items), f = brut ? (brut - rm.total) / brut : 1, total = Math.max(0, brut - rm.total + rep.solde - rep.avoir), du = Math.max(0, Math.round(ech.filter((y) => y.date <= today).reduce((a, y) => a + Number(y.montant || 0), 0) * f) + rep.solde - rep.avoir), paye = recus.filter((r) => nm(r.eleve) === nm(x.nom)).reduce((a, r) => a + Number(r.montant || 0), 0);
+  const sit = (x) => { const c = cfg.find((k) => nm(k.classe) === nm(x.classe)), ech = c ? c.echeances : [], brut = ech.reduce((a, y) => a + Number(y.montant || 0), 0), rm = remiseDe(x.nom, brut, D.remises), rep = reportDe(x.nom, items), f = brut ? (brut - rm.total) / brut : 1, total = Math.max(0, brut - rm.total + rep.solde - rep.avoir), du = Math.max(0, Math.round(ech.filter((y) => y.date <= today).reduce((a, y) => a + Number(y.montant || 0), 0) * f) + rep.solde - rep.avoir), paye = Math.max(0, recus.filter((r) => nm(r.eleve) === nm(x.nom)).reduce((a, r) => a + Number(r.montant || 0), 0) - rep.paye);
     let cum = rep.solde - rep.avoir, prochaine = null; for (const y of ech) { cum += Number(y.montant || 0) * f; if (cum > paye) { prochaine = y; break; } }
     const retard = Math.max(0, du - paye); return { c, ech, brut, rm, rep, total, du, paye, retard, reste: Math.max(0, total - paye), prochaine, statut: !c ? "Non configuré" : paye >= total ? "Soldé" : retard > 0 ? "En retard" : "À jour" }; };
   const prochainNum = () => items.filter((x) => x.type === "recu").reduce((a, x) => Math.max(a, Number(x.numero) || 0), 0) + 1;
@@ -3569,7 +3606,7 @@ function remiseDe(nomEleve, brut, remises) {
 /* Report financier N-1 : arriéré (solde antérieur) et trop-perçu (avoir), stockés dans « finances » (kind: report) */
 function reportDe(nomEleve, fin) {
   const L = (fin || []).filter((x) => x.kind === "report" && !x._del && nm(x.eleve) === nm(nomEleve));
-  return { solde: L.reduce((a, x) => a + nz(x.solde), 0), avoir: L.reduce((a, x) => a + nz(x.avoir), 0), L };
+  return { solde: L.reduce((a, x) => a + nz(x.solde), 0), avoir: L.reduce((a, x) => a + nz(x.avoir), 0), paye: L.reduce((a, x) => a + nz(x.paye_ante), 0), L };   /* Lot 21 : paye = encaissements déjà comptés dans le report (évite de les compter deux fois l'année suivante) */
 }
 
 Object.assign(COLL, {
@@ -3599,7 +3636,7 @@ const CTXF = async () => { const C = CURC; const [fin, D] = [await API.dataGet(C
 async function netEleves(cy) {
   const fin = (await API.dataGet(cy, "finances").catch(() => ({ payload: [] }))).payload.filter((x) => !x._del), D = await chargerCtx(cy, ["eleves", "remises"]);
   const cfg = fin.filter((x) => x.kind === "frais_classe"), recus = fin.filter((x) => !x.kind && x.type === "recu" && !x.annule && String(x.statut || "").toUpperCase() !== "ANNULE" && x.eleve);
-  return D.eleves.map((x) => { const c = cfg.find((k) => nm(k.classe) === nm(x.classe)), brut = c ? c.echeances.reduce((a, y) => a + nz(y.montant), 0) : 0, rm = remiseDe(x.nom, brut, D.remises), rep = reportDe(x.nom, fin), net = Math.max(0, brut - rm.total + rep.solde - rep.avoir), paye = recus.filter((r) => nm(r.eleve) === nm(x.nom)).reduce((a, r) => a + nz(r.montant), 0);
+  return D.eleves.map((x) => { const c = cfg.find((k) => nm(k.classe) === nm(x.classe)), brut = c ? c.echeances.reduce((a, y) => a + nz(y.montant), 0) : 0, rm = remiseDe(x.nom, brut, D.remises), rep = reportDe(x.nom, fin), net = Math.max(0, brut - rm.total + rep.solde - rep.avoir), paye = Math.max(0, recus.filter((r) => nm(r.eleve) === nm(x.nom)).reduce((a, r) => a + nz(r.montant), 0) - rep.paye);
     return { x, brut, rm, rep, net, paye, reste: Math.max(0, net - paye) }; });
 }
 ACT["rm-net"] = async () => { const C = CURC, e = C.e, L = await netEleves(C.cy);
@@ -3708,8 +3745,8 @@ pageP("passage", "passage", "passage", "Passage en classe supérieure", async ({
         const reports = [], hist = [], today = aujourdhui();
         const next = es.payload.map((x) => { const l = lignes.find((y) => y.x.id === x.id); if (!l) return x;
           // report financier : situation de l'année qui se termine
-          const c = cfgF.find((k) => nm(k.classe) === nm(x.classe)), brut = c ? c.echeances.reduce((a, y) => a + nz(y.montant), 0) : 0, rm = remiseDe(x.nom, brut, remises), r0 = reportDe(x.nom, fin0), net = brut - rm.total + r0.solde - r0.avoir, paye = recus.filter((r) => nm(r.eleve) === nm(x.nom)).reduce((a, r) => a + nz(r.montant), 0), diff = net - paye;
-          if (c && diff !== 0) reports.push({ id: uid(), kind: "report", eleve: x.nom, solde: diff > 0 ? diff : 0, avoir: diff < 0 ? -diff : 0, annee_source: PAS.annee, date: today, libelle: diff > 0 ? "Solde antérieur N-1" : "Avoir (trop-perçu N-1)" });
+          const c = cfgF.find((k) => nm(k.classe) === nm(x.classe)), brut = c ? c.echeances.reduce((a, y) => a + nz(y.montant), 0) : 0, rm = remiseDe(x.nom, brut, remises), r0 = reportDe(x.nom, fin0), net = brut - rm.total + r0.solde - r0.avoir, payeTot = recus.filter((r) => nm(r.eleve) === nm(x.nom)).reduce((a, r) => a + nz(r.montant), 0), paye = Math.max(0, payeTot - r0.paye), diff = net - paye;
+          if (c && (diff !== 0 || r0.L.length || payeTot > 0)) reports.push({ id: uid(), kind: "report", eleve: x.nom, solde: diff > 0 ? diff : 0, avoir: diff < 0 ? -diff : 0, paye_ante: payeTot, annee_source: PAS.annee, date: today, libelle: diff > 0 ? "Solde antérieur N-1" : diff < 0 ? "Avoir (trop-perçu N-1)" : "Report soldé" });
           const histo = [...(x.historique || []), { annee: v.annee === PAS.annee ? "précédente" : PAS.annee, classe: x.classe, moyenne: l.m === null ? null : Math.round(l.m * 100) / 100, decision: l.dec }];
           hist.push({ id: uid(), date: today, eleve: x.nom, classe: vers || x.classe, type: l.dec === "Admis" ? "Réinscription" : "Réinscription (redoublement)", annee: v.annee, statut: "Validée" });
           if (l.dec === "Admis") return vers ? { ...x, classe: vers, historique: histo } : { ...x, archive: true, historique: histo };
@@ -3841,7 +3878,7 @@ addRoute("pub", /^\/preinscription\/([\w-]+)$/, async (m, e) => {
 let PORT = null;
 function situationFin(nom, fin, remises, today) {
   const cfg = fin.find((x) => x.kind === "frais_classe"), ech = cfg ? cfg.echeances : [], brut = ech.reduce((a, y) => a + nz(y.montant), 0), rm = remiseDe(nom, brut, remises), rep = reportDe(nom, fin),
-    recus = fin.filter((x) => !x.kind && x.type === "recu" && !x.annule && String(x.statut || "").toUpperCase() !== "ANNULE"), paye = recus.reduce((a, r) => a + nz(r.montant), 0), net = Math.max(0, brut - rm.total + rep.solde - rep.avoir);
+    recus = fin.filter((x) => !x.kind && x.type === "recu" && !x.annule && String(x.statut || "").toUpperCase() !== "ANNULE"), paye = Math.max(0, recus.reduce((a, r) => a + nz(r.montant), 0) - rep.paye), net = Math.max(0, brut - rm.total + rep.solde - rep.avoir);
   return { brut, rm, rep, net, paye, reste: Math.max(0, net - paye), ech, recus, configure: !!cfg };
 }
 /* ---------- Lot 13 : accès parent — matricule mémorisé, mot de passe créé par le parent, QR de la carte ---------- */
@@ -3927,7 +3964,7 @@ async function chargerTout(e) {
 function sitEleve(x, fin, remises, today) {
   const cfg = fin.find((k) => k.kind === "frais_classe" && nm(k.classe) === nm(x.classe)), ech = cfg ? cfg.echeances : [], brut = ech.reduce((a, y) => a + nz(y.montant), 0), rm = remiseDe(x.nom, brut, remises), rep = reportDe(x.nom, fin), f = brut ? (brut - rm.total) / brut : 1;
   const net = Math.max(0, brut - rm.total + rep.solde - rep.avoir), du = Math.max(0, Math.round(ech.filter((y) => y.date <= today).reduce((a, y) => a + nz(y.montant), 0) * f) + rep.solde - rep.avoir);
-  const paye = fin.filter((r) => !r.kind && r.type === "recu" && !r.annule && String(r.statut || "").toUpperCase() !== "ANNULE" && nm(r.eleve) === nm(x.nom)).reduce((a, r) => a + nz(r.montant), 0);
+  const paye = Math.max(0, fin.filter((r) => !r.kind && r.type === "recu" && !r.annule && String(r.statut || "").toUpperCase() !== "ANNULE" && nm(r.eleve) === nm(x.nom)).reduce((a, r) => a + nz(r.montant), 0) - rep.paye);
   return { configure: !!cfg, brut, net, paye, reste: Math.max(0, net - paye), retard: Math.max(0, du - paye), du };
 }
 function analyser(e, cy, d) {
@@ -5544,6 +5581,84 @@ addRoute("app", /^\/app\/notation$/, async (m, e) => {
 
 /* Perméabilité des imports : les codes de période Q1…Q4 (quadrimestres) sont reconnus */
 perN = ((old) => (v) => { const s = String(v).toUpperCase().replace(/[^A-Z0-9]/g, ""); if (/^Q([1-4])$/.test(s) && PERIODES.some((p) => p[0] === s)) return s; return old(v); })(perN);
+/* ======================================================================
+   LOT 21 — Données d'exemple (supprimables en un clic) et guides des modules vides.
+   Les éléments d'exemple portent tous  _demo:true  : « Supprimer » ne retire QUE ceux-là.
+   Volontairement aucune donnée financière ni comptable (pas d'écritures à nettoyer ensuite).
+   ====================================================================== */
+const EX_COLLS = ["classes", "matieres", "enseignants", "eleves", "notes", "presences"];
+const exId = () => "dm_" + Math.random().toString(36).slice(2, 10);
+
+async function exempleEtat(cy) {
+  let n = 0, demo = 0;
+  try { const el = (await API.dataGet(cy, "eleves")).payload.filter((x) => x && !x._del); demo = el.filter((x) => x._demo).length; n = el.length - demo; } catch (_) { return null; }
+  return { reels: n, demo };
+}
+
+function exempleJeu() {
+  const classes = [["6ème A", "6ème"], ["7ème B", "7ème"], ["9ème A", "9ème"]].map(([nom, niveau]) => ({ id: exId(), _demo: true, nom, niveau }));
+  const matieres = [["Mathématiques", 4], ["Français", 4], ["Sciences", 2], ["Histoire-Géographie", 2], ["Anglais", 2]].map(([nom, coef]) => ({ id: exId(), _demo: true, nom, coef }));
+  const enseignants = [["Moussa Diallo", "Mathématiques"], ["Aïssata Traoré", "Français"], ["Lassina Coulibaly", "Sciences"]].map(([nom, matiere], i) => ({ id: exId(), _demo: true, nom, matiere, tel: "+2237600" + String(1000 + i), statut: "Permanent" }));
+  const noms = ["Aminata Sidibé", "Bakary Koné", "Nana Diarra", "Seydou Maïga", "Rokia Cissé", "Issa Togola", "Salimata Berthé", "Lassana Doumbia", "Mariam Sylla", "Oumar Samaké", "Kadiatou Fofana", "Mamadou Daou", "Assitan Tangara", "Boubacar Kanté", "Fatoumata Haïdara", "Moussa Keïta", "Awa Coulibaly", "Drissa Traoré", "Djénéba Touré", "Adama Sangaré", "Hawa Diakité", "Modibo Dembélé", "Bintou Camara", "Souleymane Bagayoko"];
+  const an = String(new Date().getFullYear());
+  const eleves = noms.map((nom, i) => ({ id: exId(), _demo: true, nom, sexe: i % 2 ? "M" : "F", classe: classes[i % 3].nom, matricule: "EX-" + an + "-" + String(i + 1).padStart(3, "0"), tuteur: "Parent de " + nom.split(" ")[0], tel: "+22370" + String(20000 + i).slice(-5) }));
+  let g = 11; const rnd = () => { g = (g * 9301 + 49297) % 233280; return g / 233280; };
+  const notes = []; eleves.forEach((e) => { const niv = 8 + rnd() * 8; ["T1", "T2"].forEach((periode) => matieres.forEach((m) => notes.push({ id: exId(), _demo: true, eleve: e.nom, matiere: m.nom, periode, note: Math.max(4, Math.min(19, Math.round((niv + (rnd() * 6 - 3)) * 2) / 2)) }))); });
+  const presences = []; const d0 = new Date(); let jours = 0;
+  for (let k = 1; jours < 5 && k < 14; k++) { const d = new Date(d0.getTime() - k * 86400000); if (d.getDay() === 0 || d.getDay() === 6) continue; jours++; const iso = d.toISOString().slice(0, 10);
+    eleves.forEach((e) => { const r = rnd(); if (r < 0.1) presences.push({ id: exId(), _demo: true, date: iso, classe: e.classe, eleve: e.nom, statut: "Absent", motif: "" }); else if (r < 0.15) presences.push({ id: exId(), _demo: true, date: iso, classe: e.classe, eleve: e.nom, statut: "Retard", motif: "" }); }); }
+  return { classes, matieres, enseignants, eleves, notes, presences };
+}
+
+async function exempleCharger(cy) {
+  const st = await exempleEtat(cy); if (!st || st.reels > 0 || st.demo > 0) throw new Error("Les données d'exemple ne se chargent que dans une école encore vide.");
+  const jeu = exempleJeu(); const faits = [];
+  try {
+    for (const c of EX_COLLS) { const d = await API.dataGet(cy, c); const v = await API.dataSave(cy, c, [...d.payload.filter((x) => !x._demo), ...jeu[c]], d.version); faits.push(c); }
+  } catch (er) { try { await exempleSupprimer(cy, faits); } catch (_) { /* nettoyage au mieux */ } throw er; }
+  return jeu.eleves.length;
+}
+
+async function exempleSupprimer(cy, colls) {
+  for (const c of (colls || EX_COLLS).slice().reverse()) { const d = await API.dataGet(cy, c); if (!d.payload.some((x) => x && x._demo)) continue; await API.dataSave(cy, c, d.payload.filter((x) => !(x && x._demo)), d.version); }
+}
+
+/* Carte d'accueil : proposée au Directeur d'une école vide, ou rappel tant que des données d'exemple existent */
+async function exempleCarte(e) {
+  try {
+    const P = ST.perms || {}; if (!e.profil || e.profil.role !== "DIRECTEUR" || !(P.eleves && P.eleves.create)) return;
+    const c = (e.cycles || []).find((x) => x.cycle === "FONDAMENTAL" && x.acces); if (!c) return;
+    const st = await exempleEtat(c.cycle); if (!st) return;
+    const host = document.querySelector(".hello"); if (!host || document.getElementById("excard")) return;
+    let html = "";
+    if (st.demo > 0) html = `<div class="card" id="excard" style="margin:12px 0;border-left:4px solid #b8892b"><b>Données d'exemple actives</b> (${st.demo} élèves fictifs).<p class="mut sm" style="margin:6px 0 10px">Elles servent à découvrir le logiciel. Supprimez-les avant de saisir vos vraies données : seules les données d'exemple sont retirées.</p><button class="btn" data-act="ex-sup">Supprimer les données d'exemple</button></div>`;
+    else if (st.reels === 0) html = `<div class="card" id="excard" style="margin:12px 0;border-left:4px solid #b8892b"><b>Votre école est encore vide.</b><p class="mut sm" style="margin:6px 0 10px">Pour voir le logiciel en action, chargez une petite école fictive (classes, élèves, notes, présences). Vous pourrez la supprimer en un clic. Aucune donnée financière n'est créée.</p><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="ex-ch">Charger des données d'exemple</button><a class="btn line" href="#/app/a/SCOLARITE/classes">Commencer avec mes vraies données</a></div></div>`;
+    if (html) host.insertAdjacentHTML("afterend", html);
+    ACT["ex-ch"] = () => confirmBox("Charger une école fictive (3 classes, 24 élèves, notes, présences) ?", async () => { try { const n = await exempleCharger(c.cycle); toast(n + " élèves d'exemple chargés", "ok"); await route(); } catch (er) { toast(errMsg(er), "bad"); } });
+    ACT["ex-sup"] = () => confirmBox("Supprimer toutes les données d'exemple ? Vos données réelles ne sont pas touchées.", async () => { try { await exempleSupprimer(c.cycle); toast("Données d'exemple supprimées", "ok"); await route(); } catch (er) { toast(errMsg(er), "bad"); } });
+  } catch (_) { /* carte facultative */ }
+}
+
+/* Guides : un module vide explique par où commencer au lieu d'un tableau blanc */
+const GUIDE_VIDE = {
+  classes: "Commencez par créer vos classes (par exemple 6ème A, 7ème B). Elles servent ensuite pour les élèves, les notes et l'emploi du temps.",
+  eleves: "Aucun élève pour l'instant. Ajoutez le premier, ou importez toute la liste depuis Excel en une seule fois.",
+  matieres: "Ajoutez les matières enseignées avec leur coefficient. Elles seront proposées automatiquement dans les notes.",
+  notes: "Aucune note saisie. Choisissez un élève, une matière et une période, puis entrez la note : les moyennes et bulletins se calculent tout seuls.",
+  presences: "Aucune présence enregistrée. Utilisez « Faire l'appel » pour marquer toute une classe en quelques secondes.",
+  enseignants: "Ajoutez vos enseignants avec leur matière et leur statut : ils serviront à l'emploi du temps et à la paie.",
+  personnel: "Ajoutez les membres du personnel administratif et leur fonction.",
+  finances: "Aucun encaissement enregistré. Ajoutez un reçu dès qu'un parent paie : le solde par élève se met à jour automatiquement.",
+  depenses: "Aucune dépense enregistrée. Notez chaque sortie d'argent pour suivre le budget de l'école.",
+};
+function guideVide(coll, P, hasImport) {
+  try {
+    if (!P || !P.create) return;
+    const tw = document.querySelector(".content .tw"); if (!tw || document.getElementById("gvide")) return;
+    const t = GUIDE_VIDE[coll] || "Rien ici pour l'instant. Ajoutez le premier élément avec le bouton ci-dessous.";
+    tw.insertAdjacentHTML("beforebegin", `<div class="card" id="gvide" style="margin:0 0 14px;text-align:center;padding:22px"><p style="margin:0 0 12px">${esc(t)}</p><div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><button class="btn" data-act="cy-add">${ic("plus")} Ajouter</button>${hasImport ? `<button class="btn line" data-act="im-open">${ic("upload")} Importer (Excel / CSV)</button>` : ""}</div></div>`);
+  } catch (_) { /* guide facultatif */ }
+}
 /* ======================================================================
    COMPTABILITÉ (Lot 18) — Référentiels : zones comptables, plan de comptes, modèles d'états financiers, fiscalité.
    Données pures : tout est modifiable depuis « Paramètres comptables » (par l'école) et le référentiel peut être
