@@ -1,0 +1,8 @@
+LOT 22 — Éditeur, sauvegarde complète, durcissement base (publié le 1er janvier 2027)
+
+1) Documents : docs/INFOS_EDITEUR.json = vos informations (modifiables). Commande : node scripts/generer_documents.mjs
+   régénère CGU, CONFIDENTIALITE et CONTRAT_ECOLE depuis docs/modeles/. Champs vides = restent [à compléter].
+2) Espace propriétaire > Paramètres > onglet « Sauvegarde » : télécharge un fichier JSON de toutes les écoles (sans trace côté écoles).
+3) SQL (déjà exécuté en production) : supabase/TOUT_EN_UN_LOT22.sql — chemin de recherche fixe sur 10 fonctions, 19 index. Relançable.
+4) Nouveaux documents : docs/GUIDE_IMPORT.md, docs/FICHE_COMPARATIVE.md, docs/EMAILS_AUTH_SUPABASE.md.
+5) Service worker : gs-v22-sauvegarde.

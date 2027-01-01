@@ -88,10 +88,11 @@ addRoute("admin", /^\/admin\/ecoles$/, async (m, e) => {
 let PAR_TAB = "g";
 addRoute("admin", /^\/admin\/parametres$/, async (m, e) => {
   const own = isOwner(e), s = await API.adm_settings(), tab = PAR_TAB;
-  const tabs = `<div class="tabs">${[["g", "Général & maintenance"], ["t", "Tarifs (FCFA)"], ["p", "Codes promo"]].map(([k, l]) => `<button class="tab ${k === tab ? "on" : ""}" data-act="par-tab" data-k="${k}">${l}</button>`).join("")}</div>`;
+  const tabs = `<div class="tabs">${[["g", "Général & maintenance"], ["t", "Tarifs (FCFA)"], ["p", "Codes promo"]].concat(own ? [["s", "Sauvegarde"]] : []).map(([k, l]) => `<button class="tab ${k === tab ? "on" : ""}" data-act="par-tab" data-k="${k}">${l}</button>`).join("")}</div>`;
   const dis = own ? "" : "disabled";
   let body = "";
-  if (tab === "g") body = `<form id="gf" class="card" style="max-width:860px"><h3>Essai gratuit & inscriptions</h3><div class="grid2">
+  if (tab === "s" && own) body = `<div class="card" style="max-width:760px"><h3>Sauvegarde complète</h3><p class="mut">Télécharge une copie de toutes les écoles (élèves, notes, finances, comptabilité, utilisateurs, abonnements, réglages) dans un seul fichier. Faites-le régulièrement, par exemple chaque semaine, et conservez le fichier hors de ce téléphone.</p><p class="mut sm">Le fichier contient des données personnelles : ne le partagez pas et rangez-le en lieu sûr. Les comptes de connexion (e-mails et mots de passe) sont gérés par le service d'authentification et ne sont pas dans ce fichier. Cette opération ne laisse aucune trace dans les écoles.</p><button class="btn" data-act="sauv-go">Télécharger la sauvegarde complète</button></div>`;
+  else if (tab === "g") body = `<form id="gf" class="card" style="max-width:860px"><h3>Essai gratuit & inscriptions</h3><div class="grid2">
     <div class="f"><label class="chk"><input type="checkbox" name="essai_actif" ${s.essai_actif ? "checked" : ""} ${dis}> Essai gratuit activé à l'inscription</label></div><div class="f"><label class="chk"><input type="checkbox" name="inscription_ouverte" ${s.inscription_ouverte ? "checked" : ""} ${dis}> Inscriptions ouvertes</label></div>
     <div class="f"><label>Durée de l'essai (jours)</label><input type="number" name="essai_duree_jours" min="1" max="365" value="${s.essai_duree_jours}" ${dis}></div><div class="f"><label>Délai de grâce après échéance (jours)</label><input type="number" name="delai_grace_jours" min="0" max="60" value="${s.delai_grace_jours}" ${dis}></div>
     <div class="f"><label>Durée maximale d'une session (heures)</label><input type="number" name="session_max_heures" min="0" max="720" value="${s.session_max_heures ?? 24}" ${dis}><div class="hint">Déconnexion complète de tous les comptes après cette durée (0 = illimitée). L'écran se verrouille avant, selon l'inactivité.</div></div><div class="f"><label>Alerte n°1 (jours avant échéance)</label><input type="number" name="alerte_seuil_1" min="2" value="${s.alerte_seuil_1}" ${dis}></div><div class="f"><label>Alerte n°2 (jours avant échéance)</label><input type="number" name="alerte_seuil_2" min="1" value="${s.alerte_seuil_2}" ${dis}></div></div>
@@ -202,3 +203,11 @@ addRoute("admin", /^\/admin\/diffusion$/, async (m, e) => {
     <div class="card" style="margin-bottom:16px"><h3>Historique des diffusions</h3><div class="tw"><table class="t"><thead><tr><th>Date</th><th>Sujet</th><th>Cible</th><th class="r">Envoyés</th><th class="r">Échecs</th></tr></thead><tbody>${hist.map((h) => `<tr><td class="nw">${dtl(h.created_at)}</td><td>${esc(h.sujet)}</td><td>${esc(h.cible)}</td><td class="r">${h.nb_envoyes}/${h.nb_destinataires}</td><td class="r">${h.nb_echecs}</td></tr>`).join("") || `<tr><td colspan="5" class="empty">Aucune diffusion</td></tr>`}</tbody></table></div></div>
     ${boite.length ? `<div class="card"><h3>Boîte d'envoi simulée <span class="pill">${boite.length}</span></h3><p class="mut sm">En simulation, aucun e-mail réel n'est expédié : voici ce qui partirait.</p><div class="tw" style="max-height:340px;overflow:auto"><table class="t"><thead><tr><th>Date</th><th>À</th><th>Type</th><th>Sujet</th></tr></thead><tbody>${boite.map((x) => `<tr><td class="nw">${dtl(x.t)}</td><td>${esc(x.a)}</td><td>${esc(TL[x.type] || x.type || "")}</td><td>${esc(x.sujet)}</td></tr>`).join("")}</tbody></table></div></div>` : ""}`);
 });
+
+/* Lot 22 : sauvegarde complète (propriétaire) */
+ACT["sauv-go"] = async () => {
+  try { toast("Préparation de la sauvegarde…", "ok"); const d = await API.adm_sauvegarde(), n = Object.values(d.tables).reduce((a, x) => a + (Array.isArray(x) ? x.length : 0), 0);
+    telecharger("sauvegarde-gestschool-" + d.date.slice(0, 10) + ".json", JSON.stringify(d));
+    const bad = Object.keys(d.erreurs || {}); toast(bad.length ? "Sauvegarde téléchargée (" + n + " lignes), sauf : " + bad.join(", ") : "Sauvegarde téléchargée (" + n + " lignes)", bad.length ? "bad" : "ok");
+  } catch (er) { toast("Sauvegarde impossible : " + errMsg(er), "bad"); }
+};

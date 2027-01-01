@@ -1,0 +1,17 @@
+{
+  "_aide": "Modifiez ICI les informations de l'éditeur, puis lancez : node scripts/generer_documents.mjs . Les documents CGU, CONFIDENTIALITE et CONTRAT_ECOLE sont régénérés à partir des modèles (docs/modeles). Une valeur vide reste un champ [à compléter] dans les documents.",
+  "nom_editeur": "ALASSANE CISSÉ",
+  "forme_juridique": "",
+  "rccm_nif": "",
+  "adresse": "",
+  "ville": "",
+  "pays": "Mali",
+  "representant": "ALASSANE CISSÉ",
+  "fonction_representant": "",
+  "email_contact": "superadmin0707@gmail.com",
+  "telephone": "+223 97 34 12 10 (WhatsApp)",
+  "support_horaires": "",
+  "date_publication": "",
+  "hebergement": "Irlande (Union européenne)",
+  "valeurs": { "conservation_apres_fin": "90 jours", "duree_contrat": "12 mois", "preavis_resiliation": "30 jours", "disponibilite": "99 %", "plafond_responsabilite_mois": "12", "journaux_securite": "12 mois" }
+}
