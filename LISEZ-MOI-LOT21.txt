@@ -1,6 +1,6 @@
 LOT 21 — Vitesse, données d'exemple, guides, correction du report financier
 
-1) Vitesse (frontend uniquement, aucun SQL)
+1) Vitesse (frontend ; la lecture groupée ci-dessous demande un SQL, avec repli automatique s'il n'est pas encore exécuté)
    - Cache de lecture des données (30 s max), une seule requête quand plusieurs lectures identiques arrivent ensemble,
      cache vidé à chaque enregistrement / appel serveur / changement d'école. Jamais écrit sur le disque.
    - Barre de chargement dorée (après 0,15 s) ; l'ancien écran reste affiché pendant le chargement.
@@ -13,3 +13,12 @@ LOT 21 — Vitesse, données d'exemple, guides, correction du report financier
    une seconde fois l'année suivante (faux « avoirs », soldes sous-évalués). Le report mémorise maintenant le total déjà compté (paye_ante).
    Les anciens reports (sans ce champ) se lisent comme avant.
 5) Tests : tests/lot21/ (cache avec latence simulée, école sur 3 ans, données d'exemple, comptage des lectures).
+
+6) Lecture groupée (SQL : supabase/TOUT_EN_UN_LOT21.sql, migration 202612310022) : fonction lire_collections(cycle, noms[], école) en
+   SECURITY INVOKER : les règles RLS de cycle_data s'appliquent comme pour une lecture directe. Le tableau de bord passe de ~40 requêtes à 1 par cycle.
+   Testée dans une transaction annulée sur la base de production : un utilisateur ne voit que son école, une demande sur l'école d'un autre renvoie 0.
+   Sans ce SQL, l'application fonctionne comme avant (repli automatique sur les lectures unitaires).
+7) Archives annuelles compressées (gzip) : ~100 Ko par année au lieu de ~550 Ko. Les anciennes archives (en clair) restent lisibles.
+8) Correctif latent : lecture des données avec filtre d'école explicite. Sans lui, le propriétaire / support (qui voit toutes les écoles par RLS)
+   aurait eu une erreur dès que 2 écoles possèdent la même collection.
+9) Données d'exemple : chargement et suppression en parallèle (moins d'attente sur réseau lent).

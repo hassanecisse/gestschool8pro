@@ -1139,6 +1139,7 @@ const Sim = (() => {
       if (!permOf(p, coll, "read")) throw E("ACCES_REFUSE");
       const r = S.cycleData[p.tenant_id + "|" + cycle + "|" + coll]; return { payload: r ? clone(r.payload) : [], version: r ? r.version : 0 };
     },
+    async dataGetMulti(cycle, noms) { const o = {}; for (const n of [...new Set(noms)]) { try { o[n] = await api.dataGet(cycle, n); } catch (_) { o[n] = null; } } return o; },
     async dataSave(cycle, coll, payload, version) {
       const p = prof(); if (!p) throw E("ACCES_REFUSE");
       if (!access(p.tenant_id, cycle)) throw E("ABONNEMENT_INACTIF");
@@ -1558,12 +1559,12 @@ const Supa = (() => {
   const TTL_CFG = 60000, TTL_ETAT = 20000; let C_CFG = null, C_ETAT = null, C_PERM = null; const URLS = {}; const studioDe = async (tid) => { try { const r = await sb.from("tenants").select("studio").eq("id", tid).maybeSingle(); return r && r.data && r.data.studio && typeof r.data.studio === "object" ? r.data.studio : null; } catch (_) { return null; } };
   /* Lot 21 : cache court des collections (cycle_data) + une seule requête pour plusieurs lectures simultanées.
      Vidé à chaque écriture, changement d'école/de session ou appel de fonction serveur ; jamais écrit sur le disque. */
-  const TTL_DATA = 30000; const DC = new Map(), DP = new Map(); let GEN = 0;
+  const TTL_DATA = 30000; const DC = new Map(), DP = new Map(); let GEN = 0, GROUPE_KO = false;
   const dcKey = (cy, co) => (SUPPORT_TID || cache.tid || "-") + "|" + cy + "|" + co;
   const cl = (v) => (typeof structuredClone === "function" ? structuredClone(v) : JSON.parse(JSON.stringify(v)));
   const purgeData = () => { DC.clear(); DP.clear(); GEN++; };
   const purge = () => { C_ETAT = null; C_PERM = null; DC.clear(); DP.clear(); GEN++; };
-  const LECTURE = /^(get_|mes_|mon_|etat_|is_|info_|reglages_|support_etat|support_permissions|previsualiser|portail_consulter)/;
+  const LECTURE = /^(get_|lire_|mes_|mon_|etat_|is_|info_|reglages_|support_etat|support_permissions|previsualiser|portail_consulter)/;
   const rpc = async (n, a) => { if (!LECTURE.test(n)) purge(); return ok(await sb.rpc(n, a || {})); };
   let SUPPORT_TID = null; try { SUPPORT_TID = sessionStorage.getItem("gs_support") || null; } catch (_) {}
   const notifierEvt = (corps) => fn("notify-event", corps, true).catch((e) => console.warn("notify-event :", e && e.message));   // e-mail au mieux : n'échoue jamais l'action
@@ -1646,10 +1647,23 @@ const Supa = (() => {
       let p = DP.get(k);
       if (!p) {
         const g = GEN;   // si une écriture a eu lieu pendant la requête, la réponse peut être périmée : on la rend mais on ne la garde pas
-        p = (async () => { const d = ok(await sb.from("cycle_data").select("payload,version").eq("cycle", cycle).eq("collection", coll).maybeSingle()); const v = d ? { payload: d.payload, version: d.version } : { payload: [], version: 0 }; if (g === GEN && DC.size < 400) DC.set(k, { t: Date.now(), v: cl(v) }); return v; })();
+        p = (async () => { const tid = SUPPORT_TID || cache.tid; let q = sb.from("cycle_data").select("payload,version").eq("cycle", cycle).eq("collection", coll); if (tid) q = q.eq("tenant_id", tid); const d = ok(await q.maybeSingle());   /* Lot 21 : filtre d'école explicite (le propriétaire voit toutes les écoles par RLS : sans filtre, 2 écoles = erreur) */ const v = d ? { payload: d.payload, version: d.version } : { payload: [], version: 0 }; if (g === GEN && DC.size < 400) DC.set(k, { t: Date.now(), v: cl(v) }); return v; })();
         DP.set(k, p); const fin = () => { if (DP.get(k) === p) DP.delete(k); }; p.then(fin, fin);
       }
       return cl(await p);
+    },
+    async dataGetMulti(cycle, noms) {   // Lot 21 : une seule requête pour plusieurs collections (repli automatique sur les lectures unitaires)
+      const liste = [...new Set(noms)], out = {}, manque = [];
+      liste.forEach((n) => { const h = DC.get(dcKey(cycle, n)); if (h && Date.now() - h.t < TTL_DATA) out[n] = cl(h.v); else manque.push(n); });
+      if (!manque.length) return out;
+      const unitaire = async (ns) => { await Promise.all(ns.map(async (n) => { try { out[n] = await api.dataGet(cycle, n); } catch (_) { out[n] = null; } })); };
+      if (manque.length < 2 || GROUPE_KO) { await unitaire(manque); return out; }
+      const g = GEN;
+      try {
+        const r = (await rpc("lire_collections", { p_cycle: cycle, p_noms: manque, p_tenant: SUPPORT_TID || null })) || {};
+        manque.forEach((n) => { const v = r[n] ? { payload: r[n].payload, version: r[n].version } : { payload: [], version: 0 }; out[n] = cl(v); if (g === GEN && DC.size < 400) DC.set(dcKey(cycle, n), { t: Date.now(), v }); });
+      } catch (er) { if (/lire_collections|PGRST202|42883|does not exist|Could not find/i.test(String((er && (er.message || er.code)) || ""))) GROUPE_KO = true; await unitaire(manque.filter((n) => !out[n])); }   // fonction SQL absente ou refusée : comportement d'avant
+      return out;
     },
     async dataSave(cycle, coll, payload, version) {
       purgeData();
@@ -2303,7 +2317,10 @@ addRoute("app", /^\/app\/a\/([A-Z]+)(?:\/([a-z_]+))?$/, async (m, e) => {
 let CY_SEL = null, CURC = null;
 const IMPORT_SPEC = {};
 /* Charge d'autres collections du même cycle (listes de choix) ; refus de droits = liste vide ; éléments en corbeille exclus */
-async function chargerCtx(cy, noms) { const o = {}; await Promise.all(noms.map(async (n) => { try { o[n] = (await API.dataGet(cy, n)).payload.filter((x) => !x._del); } catch (_) { o[n] = []; } })); return o; }
+async function chargerCtx(cy, noms) {
+  const o = {};
+  if (noms.length > 1 && API.dataGetMulti) { try { const M = await API.dataGetMulti(cy, noms); noms.forEach((n) => { o[n] = M[n] ? M[n].payload.filter((x) => !x._del) : []; }); return o; } catch (_) { /* repli : lectures unitaires ci-dessous */ } }
+  await Promise.all(noms.map(async (n) => { try { o[n] = (await API.dataGet(cy, n)).payload.filter((x) => !x._del); } catch (_) { o[n] = []; } })); return o; }
 async function renderCollModule(e, M) {
   const coll = M.code, cfg0 = COLL[coll], P = ST.perms[coll], mx = e.ecole.echelle_note_max, ps = e.ecole.echelle_note_passage;
   let CTX = {};
@@ -2314,8 +2331,7 @@ async function renderCollModule(e, M) {
   const cy = CY_SEL, c = cycles.find((x) => x.cycle === cy);
   const cyTabs = cycles.length > 1 ? `<div class="tabs">${cycles.map((x) => `<button class="tab ${x.cycle === cy ? "on" : ""}" data-act="cy-sel" data-k="${x.cycle}">${CYC_LIB[x.cycle]}</button>`).join("")}</div>` : "";
   if (!c.acces) return shellEcole(e, coll, M.lib, `${cyTabs}<div class="card lockbox"><div class="big">${ic("lock")}</div><h3>Cycle ${CYC_LIB[cy]} verrouillé</h3><p class="mut">L'abonnement de ce cycle a expiré. Les autres cycles restent accessibles.</p><a class="btn" href="#/app/abonnement">Renouveler ce cycle</a></div>`);
-  let st; try { st = await API.dataGet(cy, coll); } catch (er) { return shellEcole(e, coll, M.lib, `${cyTabs}<div class="card empty">${esc(errMsg(er))}</div>`); }
-  CTX = await chargerCtx(cy, cfg0.needs || []);
+  let st; try { const [s0, c0] = await Promise.all([API.dataGet(cy, coll), chargerCtx(cy, cfg0.needs || [])]); st = s0; CTX = c0; } catch (er) { return shellEcole(e, coll, M.lib, `${cyTabs}<div class="card empty">${esc(errMsg(er))}</div>`); }
   let items = st.payload, version = st.version; const q = ST.cq || "";
   const visibles = items.filter((x) => !x._del && (!cfg0.filtre || cfg0.filtre(x)));
   const rows = visibles.filter((it) => !q || JSON.stringify(it).toLowerCase().includes(q.toLowerCase()));
@@ -3081,19 +3097,29 @@ pageScol("communication", "Communication", async ({ e, cy }) => {
 
 /* ---------- Archives : clôture d'année ---------- */
 const ARCH_COLLS = ["eleves", "classes", "matieres", "notes", "presences", "discipline", "cahier", "edt", "examens"], RESET_COLLS = ["notes", "presences", "discipline", "cahier", "edt", "examens"];
+/* Lot 21 : les archives annuelles sont compressées (gzip + base64) : ~5 fois plus légères à télécharger et à renvoyer.
+   Les archives déjà enregistrées (champ data en clair) restent lisibles. Sans CompressionStream, on garde le format en clair. */
+async function archZip(obj) {
+  try { if (typeof CompressionStream !== "function") return null; const bin = new Blob([JSON.stringify(obj)]).stream().pipeThrough(new CompressionStream("gzip")); const buf = new Uint8Array(await new Response(bin).arrayBuffer()); let s = ""; for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000)); return btoa(s); } catch (_) { return null; }
+}
+async function archDonnees(a) {
+  if (a && a.data) return a.data;
+  if (a && a.zdata) { const bin = Uint8Array.from(atob(a.zdata), (c) => c.charCodeAt(0)); return JSON.parse(await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream("gzip"))).text()); }
+  return {};
+}
 pageScol("archives", "Archives", async ({ e, P, cy }) => {
   const st = await API.dataGet(cy, "archives"), L = st.payload.filter((x) => !x._del).sort((a, b) => b.date.localeCompare(a.date));
   ACT["ar-new"] = () => formModal({ title: "Clôturer l'année scolaire", submit: "Archiver", intro: "Une copie complète de l'année (élèves, classes, matières, notes, présences, discipline, cahier, emplois du temps, examens) est conservée dans les archives.",
     fields: [{ name: "label", label: "Année scolaire", value: anneeScolaire(), required: true }, { name: "reset", label: "Préparer la nouvelle année : vider notes, présences, discipline, cahier, emplois du temps et examens (élèves, classes et matières sont conservés)", type: "checkbox" }],
     onSubmit: async (v) => {
       const data = {}, ver = {}; for (const n of ARCH_COLLS) { const r = await API.dataGet(cy, n).catch(() => ({ payload: [], version: 0 })); data[n] = r.payload.filter((x) => !x._del); ver[n] = r.version; }
-      const entry = { id: uid(), label: v.label, date: new Date().toISOString(), par: e.profil.nom_complet, counts: Object.fromEntries(ARCH_COLLS.map((n) => [n, data[n].length])), data };
+      const entry = { id: uid(), label: v.label, date: new Date().toISOString(), par: e.profil.nom_complet, counts: Object.fromEntries(ARCH_COLLS.map((n) => [n, data[n].length])) }; const z = await archZip(data); if (z) { entry.zdata = z; entry.enc = "gzip"; } else entry.data = data;
       await API.dataSave(cy, "archives", [...st.payload, entry], st.version);
       if (v.reset) for (const n of RESET_COLLS) { if (ver[n] !== undefined) await API.dataSave(cy, n, [], ver[n]).catch(() => {}); }
       toast("Année archivée" + (v.reset ? " et réinitialisée" : ""), "ok"); route();
     } });
-  ACT["ar-dl"] = (el) => { const a = L.find((x) => x.id === el.dataset.id); telecharger(`archive-${a.label}.json`, JSON.stringify(a, null, 1)); };
-  ACT["ar-view"] = (el) => { const a = L.find((x) => x.id === el.dataset.id), ec = a.data.eleves || [];
+  ACT["ar-dl"] = async (el) => { const a = L.find((x) => x.id === el.dataset.id); try { const { zdata, enc, ...reste } = a; telecharger(`archive-${a.label}.json`, JSON.stringify({ ...reste, data: await archDonnees(a) }, null, 1)); } catch (er) { toast("Archive illisible : " + errMsg(er), "bad"); } };
+  ACT["ar-view"] = async (el) => { const a = L.find((x) => x.id === el.dataset.id); let ec = []; try { ec = (await archDonnees(a)).eleves || []; } catch (er) { toast("Archive illisible : " + errMsg(er), "bad"); return; }
     modal({ title: "Archive " + a.label, wide: true, body: `<p class="mut">Archivée le ${dt(a.date)} par ${esc(a.par || "—")}</p><div class="grid2">${Object.entries(a.counts).map(([k, v]) => `<div class="card"><b>${v}</b> <span class="mut">${esc((MODULES.find((m) => m.code === k) || { lib: k }).lib)}</span></div>`).join("")}</div><h4>Élèves</h4><div class="tw" style="max-height:34vh;overflow:auto"><table class="t"><tbody>${ec.map((x) => `<tr><td>${esc(x.matricule || "")}</td><td>${esc(x.nom)}</td><td>${esc(x.classe || "")}</td></tr>`).join("")}</tbody></table></div>`, actions: [{ label: "Fermer" }] }); };
   return `<div style="display:flex;justify-content:flex-end;margin-bottom:14px">${P.create ? `<button class="btn" data-act="ar-new">${ic("archive")} Clôturer l'année</button>` : ""}</div>
     <div class="tw"><table class="t"><thead><tr><th>Année</th><th>Archivée le</th><th class="c">Élèves</th><th class="c">Notes</th><th></th></tr></thead><tbody>${L.map((a) => `<tr><td><b>${esc(a.label)}</b></td><td>${dt(a.date)}</td><td class="c">${a.counts.eleves}</td><td class="c">${a.counts.notes}</td><td class="acts"><button class="ib" data-act="ar-view" data-id="${a.id}" title="Consulter">${ic("eye")}</button><button class="ib" data-act="ar-dl" data-id="${a.id}" title="Télécharger (JSON)">${ic("download")}</button></td></tr>`).join("") || `<tr><td colspan="5" class="empty">Aucune année archivée</td></tr>`}</tbody></table></div>`;
@@ -3958,7 +3984,7 @@ const nrm = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, 
 const canR = (c) => !!(ST.perms[c] && ST.perms[c].read);
 async function chargerTout(e) {
   const DAT = {}; const cycles = e.cycles.filter((c) => c.acces);
-  await Promise.all(cycles.map(async (c) => { DAT[c.cycle] = {}; await Promise.all(COLLS_AN.filter(canR).map(async (k) => { try { DAT[c.cycle][k] = (await API.dataGet(c.cycle, k)).payload.filter((x) => !x._del); } catch (_) { /* refus : collection ignorée */ } })); }));
+  await Promise.all(cycles.map(async (c) => { DAT[c.cycle] = {}; const noms = COLLS_AN.filter(canR); if (API.dataGetMulti) { try { const M = await API.dataGetMulti(c.cycle, noms); noms.forEach((k) => { if (M[k]) DAT[c.cycle][k] = M[k].payload.filter((x) => !x._del); }); return; } catch (_) { /* repli */ } } await Promise.all(noms.map(async (k) => { try { DAT[c.cycle][k] = (await API.dataGet(c.cycle, k)).payload.filter((x) => !x._del); } catch (_) { /* refus : collection ignorée */ } })); }));
   return DAT;
 }
 function sitEleve(x, fin, remises, today) {
@@ -5612,15 +5638,16 @@ function exempleJeu() {
 
 async function exempleCharger(cy) {
   const st = await exempleEtat(cy); if (!st || st.reels > 0 || st.demo > 0) throw new Error("Les données d'exemple ne se chargent que dans une école encore vide.");
-  const jeu = exempleJeu(); const faits = [];
-  try {
-    for (const c of EX_COLLS) { const d = await API.dataGet(cy, c); const v = await API.dataSave(cy, c, [...d.payload.filter((x) => !x._demo), ...jeu[c]], d.version); faits.push(c); }
-  } catch (er) { try { await exempleSupprimer(cy, faits); } catch (_) { /* nettoyage au mieux */ } throw er; }
+  const jeu = exempleJeu(), M = await API.dataGetMulti(cy, EX_COLLS);   // lectures groupées puis enregistrements en parallèle (beaucoup moins d'attente sur réseau lent)
+  const res = await Promise.allSettled(EX_COLLS.map(async (c) => { const d = M[c] || { payload: [], version: 0 }; await API.dataSave(cy, c, [...d.payload.filter((x) => !x._demo), ...jeu[c]], d.version); return c; }));
+  const ko = res.find((r) => r.status === "rejected");
+  if (ko) { try { await exempleSupprimer(cy, res.filter((r) => r.status === "fulfilled").map((r) => r.value)); } catch (_) { /* nettoyage au mieux */ } throw ko.reason; }
   return jeu.eleves.length;
 }
 
 async function exempleSupprimer(cy, colls) {
-  for (const c of (colls || EX_COLLS).slice().reverse()) { const d = await API.dataGet(cy, c); if (!d.payload.some((x) => x && x._demo)) continue; await API.dataSave(cy, c, d.payload.filter((x) => !(x && x._demo)), d.version); }
+  const noms = colls || EX_COLLS, M = await API.dataGetMulti(cy, noms);
+  await Promise.all(noms.map(async (c) => { const d = M[c]; if (!d || !d.payload.some((x) => x && x._demo)) return; await API.dataSave(cy, c, d.payload.filter((x) => !(x && x._demo)), d.version); }));
 }
 
 /* Carte d'accueil : proposée au Directeur d'une école vide, ou rappel tant que des données d'exemple existent */

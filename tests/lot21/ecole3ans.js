@@ -111,6 +111,28 @@ const { chromium } = require('playwright'); const sleep=ms=>new Promise(r=>setTi
   ok(T.archives===ia+1,`archives : ${T.archives} année(s) conservée(s)`);
   ok(T.nbNotesApresReset===0,'nouvelle année préparée : notes remises à zéro');
  }
+ // ---------- 6b) archives compressées : relecture exacte, ancien format toujours lisible, affichage
+ const AR=await p.evaluate(async()=>{ const cy='FONDAMENTAL'; const a=(await API.dataGet(cy,'archives')).payload; const res=[];
+   for(const x of a){ const d=await archDonnees(x); res.push({label:x.label,zip:!!x.zdata,plain:!!x.data,nEleves:(d.eleves||[]).length,compte:x.counts.eleves,nNotes:(d.notes||[]).length,compteN:x.counts.notes,ko:Math.round(JSON.stringify(x).length/1024)}); }
+   // ancien format (données en clair) : doit rester lisible
+   const st=await API.dataGet(cy,'archives'); const vieux={id:'old1',label:'2019-2020',date:'2020-07-01T00:00:00Z',par:'Ancien',counts:{eleves:1,notes:0},data:{eleves:[{nom:'ANCIEN Élève',matricule:'X',classe:'6ème A'}]}}; await API.dataSave(cy,'archives',[...st.payload,vieux],st.version);
+   return res; });
+ console.log('   archives :',JSON.stringify(AR));
+ ok(AR.every(x=>x.zip&&!x.plain&&x.nEleves===x.compte&&x.nNotes===x.compteN),'archives : compressées et relues à l\'identique (élèves et notes)');
+ const ko=AR.map(x=>x.ko); console.log('   poids par archive (Ko) :',ko.join(', '),'— avant compression : ~530 à 600 Ko chacune');
+ ok(Math.max(...ko)<250,'chaque année archivée pèse moins de 250 Ko (au lieu de ~550 Ko)');
+ await go('#/app/a/SCOLARITE/archives'); await sleep(1200);
+ const V1=await p.evaluate(async()=>{ const b=[...document.querySelectorAll('[data-act=ar-view]')]; const ids=b.map(x=>x.dataset.id); return ids.length; });
+ await p.evaluate(()=>{ document.querySelector('[data-act=ar-view][data-id="old1"]').click(); }); await sleep(500);
+ ok(await p.evaluate(()=>/ANCIEN Élève/.test(document.body.innerText)),'ancienne archive (format en clair) : consultation OK'); await p.evaluate(()=>document.querySelectorAll('.mback').forEach(x=>x.remove()));
+ await p.evaluate(()=>{ const b=[...document.querySelectorAll('[data-act=ar-view]')].find(x=>x.dataset.id!=='old1'); b.click(); }); await sleep(900);
+ ok(await p.evaluate(()=>/ELEVE|ANC\d+/.test(document.querySelector('.mback')?document.querySelector('.mback').innerText:'')),'archive compressée : consultation affiche les élèves'); await p.evaluate(()=>document.querySelectorAll('.mback').forEach(x=>x.remove()));
+ // ---------- 6c) toutes les pages importantes sur l'école à 3 ans de données
+ const routes=['#/app','#/app/a/TABLEAU/tableau','#/app/bulletins','#/app/statistiques','#/app/a/SCOLARITE/eleves','#/app/a/SCOLARITE/notes','#/app/a/SCOLARITE/presences','#/app/a/FINANCES/finances','#/app/rapports','#/app/archives','#/app/a/SCOLARITE/passage','#/app/notation','#/app/abonnement'];
+ const lent=[]; for(const r of routes){ const t=Date.now(); await p.evaluate(h=>{location.hash=h;},r); await sleep(120); await p.waitForFunction(()=>!document.getElementById('gsbar'),{timeout:15000}).catch(()=>{}); await sleep(200); const ms=Date.now()-t-320;
+   const bad=await p.evaluate(()=>{ document.querySelectorAll('.mback').forEach(x=>x.remove()); const t=document.body.innerText; return /\bNaN\b|undefined|\[object/.test(t)?t.match(/.{0,40}(NaN|undefined|\[object).{0,40}/)[0]:''; });
+   console.log('   page',r.padEnd(34),String(Math.max(0,ms)).padStart(5),'ms', bad?'  <-- ANOMALIE: '+bad:''); if(bad) fails++; if(ms>1500) lent.push(r); }
+ ok(lent.length===0,'aucune page ne dépasse 1,5 s de calcul sur l\'école à 3 ans ('+lent.join(', ')+')');
  // ---------- 7) bilans finaux
  const last=trace[trace.length-1];
  const fin=await p.evaluate(async()=>{ const cy='FONDAMENTAL'; const fin=(await API.dataGet(cy,'finances')).payload, el=(await API.dataGet(cy,'eleves')).payload; const cfg=fin.filter(k=>k.kind==='frais_classe'); const mesures=[]; 

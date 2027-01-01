@@ -134,19 +134,29 @@ pageScol("communication", "Communication", async ({ e, cy }) => {
 
 /* ---------- Archives : clôture d'année ---------- */
 const ARCH_COLLS = ["eleves", "classes", "matieres", "notes", "presences", "discipline", "cahier", "edt", "examens"], RESET_COLLS = ["notes", "presences", "discipline", "cahier", "edt", "examens"];
+/* Lot 21 : les archives annuelles sont compressées (gzip + base64) : ~5 fois plus légères à télécharger et à renvoyer.
+   Les archives déjà enregistrées (champ data en clair) restent lisibles. Sans CompressionStream, on garde le format en clair. */
+async function archZip(obj) {
+  try { if (typeof CompressionStream !== "function") return null; const bin = new Blob([JSON.stringify(obj)]).stream().pipeThrough(new CompressionStream("gzip")); const buf = new Uint8Array(await new Response(bin).arrayBuffer()); let s = ""; for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000)); return btoa(s); } catch (_) { return null; }
+}
+async function archDonnees(a) {
+  if (a && a.data) return a.data;
+  if (a && a.zdata) { const bin = Uint8Array.from(atob(a.zdata), (c) => c.charCodeAt(0)); return JSON.parse(await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream("gzip"))).text()); }
+  return {};
+}
 pageScol("archives", "Archives", async ({ e, P, cy }) => {
   const st = await API.dataGet(cy, "archives"), L = st.payload.filter((x) => !x._del).sort((a, b) => b.date.localeCompare(a.date));
   ACT["ar-new"] = () => formModal({ title: "Clôturer l'année scolaire", submit: "Archiver", intro: "Une copie complète de l'année (élèves, classes, matières, notes, présences, discipline, cahier, emplois du temps, examens) est conservée dans les archives.",
     fields: [{ name: "label", label: "Année scolaire", value: anneeScolaire(), required: true }, { name: "reset", label: "Préparer la nouvelle année : vider notes, présences, discipline, cahier, emplois du temps et examens (élèves, classes et matières sont conservés)", type: "checkbox" }],
     onSubmit: async (v) => {
       const data = {}, ver = {}; for (const n of ARCH_COLLS) { const r = await API.dataGet(cy, n).catch(() => ({ payload: [], version: 0 })); data[n] = r.payload.filter((x) => !x._del); ver[n] = r.version; }
-      const entry = { id: uid(), label: v.label, date: new Date().toISOString(), par: e.profil.nom_complet, counts: Object.fromEntries(ARCH_COLLS.map((n) => [n, data[n].length])), data };
+      const entry = { id: uid(), label: v.label, date: new Date().toISOString(), par: e.profil.nom_complet, counts: Object.fromEntries(ARCH_COLLS.map((n) => [n, data[n].length])) }; const z = await archZip(data); if (z) { entry.zdata = z; entry.enc = "gzip"; } else entry.data = data;
       await API.dataSave(cy, "archives", [...st.payload, entry], st.version);
       if (v.reset) for (const n of RESET_COLLS) { if (ver[n] !== undefined) await API.dataSave(cy, n, [], ver[n]).catch(() => {}); }
       toast("Année archivée" + (v.reset ? " et réinitialisée" : ""), "ok"); route();
     } });
-  ACT["ar-dl"] = (el) => { const a = L.find((x) => x.id === el.dataset.id); telecharger(`archive-${a.label}.json`, JSON.stringify(a, null, 1)); };
-  ACT["ar-view"] = (el) => { const a = L.find((x) => x.id === el.dataset.id), ec = a.data.eleves || [];
+  ACT["ar-dl"] = async (el) => { const a = L.find((x) => x.id === el.dataset.id); try { const { zdata, enc, ...reste } = a; telecharger(`archive-${a.label}.json`, JSON.stringify({ ...reste, data: await archDonnees(a) }, null, 1)); } catch (er) { toast("Archive illisible : " + errMsg(er), "bad"); } };
+  ACT["ar-view"] = async (el) => { const a = L.find((x) => x.id === el.dataset.id); let ec = []; try { ec = (await archDonnees(a)).eleves || []; } catch (er) { toast("Archive illisible : " + errMsg(er), "bad"); return; }
     modal({ title: "Archive " + a.label, wide: true, body: `<p class="mut">Archivée le ${dt(a.date)} par ${esc(a.par || "—")}</p><div class="grid2">${Object.entries(a.counts).map(([k, v]) => `<div class="card"><b>${v}</b> <span class="mut">${esc((MODULES.find((m) => m.code === k) || { lib: k }).lib)}</span></div>`).join("")}</div><h4>Élèves</h4><div class="tw" style="max-height:34vh;overflow:auto"><table class="t"><tbody>${ec.map((x) => `<tr><td>${esc(x.matricule || "")}</td><td>${esc(x.nom)}</td><td>${esc(x.classe || "")}</td></tr>`).join("")}</tbody></table></div>`, actions: [{ label: "Fermer" }] }); };
   return `<div style="display:flex;justify-content:flex-end;margin-bottom:14px">${P.create ? `<button class="btn" data-act="ar-new">${ic("archive")} Clôturer l'année</button>` : ""}</div>
     <div class="tw"><table class="t"><thead><tr><th>Année</th><th>Archivée le</th><th class="c">Élèves</th><th class="c">Notes</th><th></th></tr></thead><tbody>${L.map((a) => `<tr><td><b>${esc(a.label)}</b></td><td>${dt(a.date)}</td><td class="c">${a.counts.eleves}</td><td class="c">${a.counts.notes}</td><td class="acts"><button class="ib" data-act="ar-view" data-id="${a.id}" title="Consulter">${ic("eye")}</button><button class="ib" data-act="ar-dl" data-id="${a.id}" title="Télécharger (JSON)">${ic("download")}</button></td></tr>`).join("") || `<tr><td colspan="5" class="empty">Aucune année archivée</td></tr>`}</tbody></table></div>`;

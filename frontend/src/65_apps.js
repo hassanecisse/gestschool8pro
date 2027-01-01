@@ -80,7 +80,10 @@ addRoute("app", /^\/app\/a\/([A-Z]+)(?:\/([a-z_]+))?$/, async (m, e) => {
 let CY_SEL = null, CURC = null;
 const IMPORT_SPEC = {};
 /* Charge d'autres collections du même cycle (listes de choix) ; refus de droits = liste vide ; éléments en corbeille exclus */
-async function chargerCtx(cy, noms) { const o = {}; await Promise.all(noms.map(async (n) => { try { o[n] = (await API.dataGet(cy, n)).payload.filter((x) => !x._del); } catch (_) { o[n] = []; } })); return o; }
+async function chargerCtx(cy, noms) {
+  const o = {};
+  if (noms.length > 1 && API.dataGetMulti) { try { const M = await API.dataGetMulti(cy, noms); noms.forEach((n) => { o[n] = M[n] ? M[n].payload.filter((x) => !x._del) : []; }); return o; } catch (_) { /* repli : lectures unitaires ci-dessous */ } }
+  await Promise.all(noms.map(async (n) => { try { o[n] = (await API.dataGet(cy, n)).payload.filter((x) => !x._del); } catch (_) { o[n] = []; } })); return o; }
 async function renderCollModule(e, M) {
   const coll = M.code, cfg0 = COLL[coll], P = ST.perms[coll], mx = e.ecole.echelle_note_max, ps = e.ecole.echelle_note_passage;
   let CTX = {};
@@ -91,8 +94,7 @@ async function renderCollModule(e, M) {
   const cy = CY_SEL, c = cycles.find((x) => x.cycle === cy);
   const cyTabs = cycles.length > 1 ? `<div class="tabs">${cycles.map((x) => `<button class="tab ${x.cycle === cy ? "on" : ""}" data-act="cy-sel" data-k="${x.cycle}">${CYC_LIB[x.cycle]}</button>`).join("")}</div>` : "";
   if (!c.acces) return shellEcole(e, coll, M.lib, `${cyTabs}<div class="card lockbox"><div class="big">${ic("lock")}</div><h3>Cycle ${CYC_LIB[cy]} verrouillé</h3><p class="mut">L'abonnement de ce cycle a expiré. Les autres cycles restent accessibles.</p><a class="btn" href="#/app/abonnement">Renouveler ce cycle</a></div>`);
-  let st; try { st = await API.dataGet(cy, coll); } catch (er) { return shellEcole(e, coll, M.lib, `${cyTabs}<div class="card empty">${esc(errMsg(er))}</div>`); }
-  CTX = await chargerCtx(cy, cfg0.needs || []);
+  let st; try { const [s0, c0] = await Promise.all([API.dataGet(cy, coll), chargerCtx(cy, cfg0.needs || [])]); st = s0; CTX = c0; } catch (er) { return shellEcole(e, coll, M.lib, `${cyTabs}<div class="card empty">${esc(errMsg(er))}</div>`); }
   let items = st.payload, version = st.version; const q = ST.cq || "";
   const visibles = items.filter((x) => !x._del && (!cfg0.filtre || cfg0.filtre(x)));
   const rows = visibles.filter((it) => !q || JSON.stringify(it).toLowerCase().includes(q.toLowerCase()));

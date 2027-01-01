@@ -11,12 +11,12 @@ const Supa = (() => {
   const TTL_CFG = 60000, TTL_ETAT = 20000; let C_CFG = null, C_ETAT = null, C_PERM = null; const URLS = {}; const studioDe = async (tid) => { try { const r = await sb.from("tenants").select("studio").eq("id", tid).maybeSingle(); return r && r.data && r.data.studio && typeof r.data.studio === "object" ? r.data.studio : null; } catch (_) { return null; } };
   /* Lot 21 : cache court des collections (cycle_data) + une seule requête pour plusieurs lectures simultanées.
      Vidé à chaque écriture, changement d'école/de session ou appel de fonction serveur ; jamais écrit sur le disque. */
-  const TTL_DATA = 30000; const DC = new Map(), DP = new Map(); let GEN = 0;
+  const TTL_DATA = 30000; const DC = new Map(), DP = new Map(); let GEN = 0, GROUPE_KO = false;
   const dcKey = (cy, co) => (SUPPORT_TID || cache.tid || "-") + "|" + cy + "|" + co;
   const cl = (v) => (typeof structuredClone === "function" ? structuredClone(v) : JSON.parse(JSON.stringify(v)));
   const purgeData = () => { DC.clear(); DP.clear(); GEN++; };
   const purge = () => { C_ETAT = null; C_PERM = null; DC.clear(); DP.clear(); GEN++; };
-  const LECTURE = /^(get_|mes_|mon_|etat_|is_|info_|reglages_|support_etat|support_permissions|previsualiser|portail_consulter)/;
+  const LECTURE = /^(get_|lire_|mes_|mon_|etat_|is_|info_|reglages_|support_etat|support_permissions|previsualiser|portail_consulter)/;
   const rpc = async (n, a) => { if (!LECTURE.test(n)) purge(); return ok(await sb.rpc(n, a || {})); };
   let SUPPORT_TID = null; try { SUPPORT_TID = sessionStorage.getItem("gs_support") || null; } catch (_) {}
   const notifierEvt = (corps) => fn("notify-event", corps, true).catch((e) => console.warn("notify-event :", e && e.message));   // e-mail au mieux : n'échoue jamais l'action
@@ -99,10 +99,23 @@ const Supa = (() => {
       let p = DP.get(k);
       if (!p) {
         const g = GEN;   // si une écriture a eu lieu pendant la requête, la réponse peut être périmée : on la rend mais on ne la garde pas
-        p = (async () => { const d = ok(await sb.from("cycle_data").select("payload,version").eq("cycle", cycle).eq("collection", coll).maybeSingle()); const v = d ? { payload: d.payload, version: d.version } : { payload: [], version: 0 }; if (g === GEN && DC.size < 400) DC.set(k, { t: Date.now(), v: cl(v) }); return v; })();
+        p = (async () => { const tid = SUPPORT_TID || cache.tid; let q = sb.from("cycle_data").select("payload,version").eq("cycle", cycle).eq("collection", coll); if (tid) q = q.eq("tenant_id", tid); const d = ok(await q.maybeSingle());   /* Lot 21 : filtre d'école explicite (le propriétaire voit toutes les écoles par RLS : sans filtre, 2 écoles = erreur) */ const v = d ? { payload: d.payload, version: d.version } : { payload: [], version: 0 }; if (g === GEN && DC.size < 400) DC.set(k, { t: Date.now(), v: cl(v) }); return v; })();
         DP.set(k, p); const fin = () => { if (DP.get(k) === p) DP.delete(k); }; p.then(fin, fin);
       }
       return cl(await p);
+    },
+    async dataGetMulti(cycle, noms) {   // Lot 21 : une seule requête pour plusieurs collections (repli automatique sur les lectures unitaires)
+      const liste = [...new Set(noms)], out = {}, manque = [];
+      liste.forEach((n) => { const h = DC.get(dcKey(cycle, n)); if (h && Date.now() - h.t < TTL_DATA) out[n] = cl(h.v); else manque.push(n); });
+      if (!manque.length) return out;
+      const unitaire = async (ns) => { await Promise.all(ns.map(async (n) => { try { out[n] = await api.dataGet(cycle, n); } catch (_) { out[n] = null; } })); };
+      if (manque.length < 2 || GROUPE_KO) { await unitaire(manque); return out; }
+      const g = GEN;
+      try {
+        const r = (await rpc("lire_collections", { p_cycle: cycle, p_noms: manque, p_tenant: SUPPORT_TID || null })) || {};
+        manque.forEach((n) => { const v = r[n] ? { payload: r[n].payload, version: r[n].version } : { payload: [], version: 0 }; out[n] = cl(v); if (g === GEN && DC.size < 400) DC.set(dcKey(cycle, n), { t: Date.now(), v }); });
+      } catch (er) { if (/lire_collections|PGRST202|42883|does not exist|Could not find/i.test(String((er && (er.message || er.code)) || ""))) GROUPE_KO = true; await unitaire(manque.filter((n) => !out[n])); }   // fonction SQL absente ou refusée : comportement d'avant
+      return out;
     },
     async dataSave(cycle, coll, payload, version) {
       purgeData();

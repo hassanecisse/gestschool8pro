@@ -7,7 +7,10 @@ const { chromium } = require('playwright'); const sleep=ms=>new Promise(r=>setTi
   const key=(f)=>f.cycle+'|'+f.collection;
   window.supabase={createClient:()=>({
     auth:{getSession:async()=>({data:{session:null}})},
-    rpc:async(n,a)=>{window.__n.rpc++; await wait(); return {data:null,error:null};},
+    rpc:async(n,a)=>{window.__n.rpc++; await wait();
+      if(n==='lire_collections'){ window.__lastArgs=a; if(window.__grp_absent) return {data:null,error:{message:'Could not find the function public.lire_collections',code:'PGRST202'}};
+        const o={}; a.p_noms.forEach(k=>{const r=window.__db[a.p_cycle+'|'+k]; if(r) o[k]=JSON.parse(JSON.stringify(r));}); return {data:o,error:null}; }
+      return {data:null,error:null};},
     from:(t)=>{ const f={}; const q={
       select(){return q;}, eq(k,v){f[k]=v;return q;}, insert(o){q._ins=o;return q;}, update(o){q._upd=o;return q;}, single(){q._single=true;return q;},
       async maybeSingle(){ window.__n.from++; await wait(); const r=window.__db[key(f)]; return {data:r?JSON.parse(JSON.stringify(r)):null,error:null}; },
@@ -43,5 +46,29 @@ const { chromium } = require('playwright'); const sleep=ms=>new Promise(r=>setTi
  ok(R.apresEcriture.len===2&&R.apresEcriture.version===4,'après enregistrement, la lecture suivante est fraîche (version '+R.apresEcriture.version+')');
  ok(R.lectureEnCoursPuisEcriture.nom==='C2'&&R.lectureEnCoursPuisEcriture.version===10,'réponse périmée arrivée après une écriture : non gardée en cache');
  ok(R.conflit==='CONFLIT_VERSION','version périmée : CONFLIT_VERSION conservé ('+R.conflit+')');
+
+ const G=await p.evaluate(async()=>{
+  const out={}; window.__lat=200; const cy='LYCEE'; ['eleves','classes','matieres','notes','presences'].forEach((k,i)=>window.__db[cy+'|'+k]={payload:[{id:k,nom:k}],version:i+1});
+  const f0=window.__n.from, r0=window.__n.rpc; let t=Date.now();
+  const M=await Supa.dataGetMulti(cy,['eleves','classes','matieres','notes','presences','inexistante']);
+  out.groupe={rpc:window.__n.rpc-r0,from:window.__n.from-f0,ms:Date.now()-t,cles:Object.keys(M).length,versions:['eleves','presences'].map(k=>M[k].version),vide:M.inexistante&&M.inexistante.version,tenant:window.__lastArgs.p_tenant};
+  const f1=window.__n.from,r1=window.__n.rpc; const u=await Supa.dataGet(cy,'notes'); const M2=await Supa.dataGetMulti(cy,['eleves','notes']); out.cacheApresGroupe={req:(window.__n.from-f1)+(window.__n.rpc-r1),nom:u.payload[0].nom,ok:M2.eleves.payload[0].id};
+  // partiellement en cache : seul le manquant est demandé
+  window.__db[cy+'|discipline']={payload:[],version:1}; window.__db[cy+'|cahier']={payload:[],version:1}; const r2=window.__n.rpc; await Supa.dataGetMulti(cy,['eleves','discipline','cahier']); out.partiel={rpc:window.__n.rpc-r2,demandes:window.__lastArgs.p_noms};
+  // un enregistrement vide le cache : la lecture groupée suivante repart au serveur
+  await Supa.dataSave(cy,'eleves',[{id:'z',nom:'Z'}],1); const r3=window.__n.rpc; const M3=await Supa.dataGetMulti(cy,['eleves','classes']); out.apresEcriture={rpc:window.__n.rpc-r3,nom:M3.eleves.payload[0].nom};
+  // repli : fonction SQL absente
+  window.__grp_absent=true; Supa.dataGetMulti; const cy2='PRO'; ['eleves','classes','notes'].forEach(k=>window.__db[cy2+'|'+k]={payload:[{id:k}],version:1});
+  const f4=window.__n.from; const M4=await Supa.dataGetMulti(cy2,['eleves','classes','notes']); out.repli={from:window.__n.from-f4,cles:Object.keys(M4).length,ok:!!M4.notes&&M4.notes.payload[0].id==='notes'};
+  const r5=window.__n.rpc; ['eleves','classes','notes'].forEach(k=>window.__db['PETITE|'+k]={payload:[],version:1}); await Supa.dataGetMulti('PETITE',['eleves','classes','notes']); out.pasDeNouvelEssai=window.__n.rpc-r5;
+  return out; });
+ console.log(JSON.stringify(G));
+ ok(G.groupe.rpc===1&&G.groupe.from===0&&G.groupe.cles===6&&G.groupe.ms<400,'lecture groupée : 6 collections en UNE requête ('+G.groupe.ms+' ms)');
+ ok(G.groupe.versions.join()==='1,5'&&G.groupe.vide===0,'versions et collection absente (vide, version 0) corrects');
+ ok(G.cacheApresGroupe.req===0&&G.cacheApresGroupe.nom==='notes','après lecture groupée, les lectures unitaires/groupées viennent du cache');
+ ok(G.partiel.rpc===1&&G.partiel.demandes.join()==='discipline,cahier','lecture partielle : seules les collections manquantes sont demandées');
+ ok(G.apresEcriture.rpc===1&&G.apresEcriture.nom==='Z','après enregistrement : relecture fraîche');
+ ok(G.repli.from===3&&G.repli.ok,'fonction SQL absente : repli automatique sur 3 lectures unitaires, résultat identique');
+ ok(G.pasDeNouvelEssai===0,'après un échec de la fonction groupée, plus aucun nouvel essai inutile');
  ok(errs.length===0,'aucune erreur JS '+errs.join('|'));
  console.log(fails?'ÉCHECS '+fails:'CACHE OK'); await b.close(); })();

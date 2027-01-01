@@ -158,7 +158,7 @@ const nrm = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, 
 const canR = (c) => !!(ST.perms[c] && ST.perms[c].read);
 async function chargerTout(e) {
   const DAT = {}; const cycles = e.cycles.filter((c) => c.acces);
-  await Promise.all(cycles.map(async (c) => { DAT[c.cycle] = {}; await Promise.all(COLLS_AN.filter(canR).map(async (k) => { try { DAT[c.cycle][k] = (await API.dataGet(c.cycle, k)).payload.filter((x) => !x._del); } catch (_) { /* refus : collection ignorée */ } })); }));
+  await Promise.all(cycles.map(async (c) => { DAT[c.cycle] = {}; const noms = COLLS_AN.filter(canR); if (API.dataGetMulti) { try { const M = await API.dataGetMulti(c.cycle, noms); noms.forEach((k) => { if (M[k]) DAT[c.cycle][k] = M[k].payload.filter((x) => !x._del); }); return; } catch (_) { /* repli */ } } await Promise.all(noms.map(async (k) => { try { DAT[c.cycle][k] = (await API.dataGet(c.cycle, k)).payload.filter((x) => !x._del); } catch (_) { /* refus : collection ignorée */ } })); }));
   return DAT;
 }
 function sitEleve(x, fin, remises, today) {

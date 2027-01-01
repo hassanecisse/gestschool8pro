@@ -29,15 +29,16 @@ function exempleJeu() {
 
 async function exempleCharger(cy) {
   const st = await exempleEtat(cy); if (!st || st.reels > 0 || st.demo > 0) throw new Error("Les données d'exemple ne se chargent que dans une école encore vide.");
-  const jeu = exempleJeu(); const faits = [];
-  try {
-    for (const c of EX_COLLS) { const d = await API.dataGet(cy, c); const v = await API.dataSave(cy, c, [...d.payload.filter((x) => !x._demo), ...jeu[c]], d.version); faits.push(c); }
-  } catch (er) { try { await exempleSupprimer(cy, faits); } catch (_) { /* nettoyage au mieux */ } throw er; }
+  const jeu = exempleJeu(), M = await API.dataGetMulti(cy, EX_COLLS);   // lectures groupées puis enregistrements en parallèle (beaucoup moins d'attente sur réseau lent)
+  const res = await Promise.allSettled(EX_COLLS.map(async (c) => { const d = M[c] || { payload: [], version: 0 }; await API.dataSave(cy, c, [...d.payload.filter((x) => !x._demo), ...jeu[c]], d.version); return c; }));
+  const ko = res.find((r) => r.status === "rejected");
+  if (ko) { try { await exempleSupprimer(cy, res.filter((r) => r.status === "fulfilled").map((r) => r.value)); } catch (_) { /* nettoyage au mieux */ } throw ko.reason; }
   return jeu.eleves.length;
 }
 
 async function exempleSupprimer(cy, colls) {
-  for (const c of (colls || EX_COLLS).slice().reverse()) { const d = await API.dataGet(cy, c); if (!d.payload.some((x) => x && x._demo)) continue; await API.dataSave(cy, c, d.payload.filter((x) => !(x && x._demo)), d.version); }
+  const noms = colls || EX_COLLS, M = await API.dataGetMulti(cy, noms);
+  await Promise.all(noms.map(async (c) => { const d = M[c]; if (!d || !d.payload.some((x) => x && x._demo)) return; await API.dataSave(cy, c, d.payload.filter((x) => !(x && x._demo)), d.version); }));
 }
 
 /* Carte d'accueil : proposée au Directeur d'une école vide, ou rappel tant que des données d'exemple existent */

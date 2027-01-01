@@ -564,6 +564,7 @@ const Sim = (() => {
       if (!permOf(p, coll, "read")) throw E("ACCES_REFUSE");
       const r = S.cycleData[p.tenant_id + "|" + cycle + "|" + coll]; return { payload: r ? clone(r.payload) : [], version: r ? r.version : 0 };
     },
+    async dataGetMulti(cycle, noms) { const o = {}; for (const n of [...new Set(noms)]) { try { o[n] = await api.dataGet(cycle, n); } catch (_) { o[n] = null; } } return o; },
     async dataSave(cycle, coll, payload, version) {
       const p = prof(); if (!p) throw E("ACCES_REFUSE");
       if (!access(p.tenant_id, cycle)) throw E("ABONNEMENT_INACTIF");
